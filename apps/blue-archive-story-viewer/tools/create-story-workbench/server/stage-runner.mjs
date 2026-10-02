@@ -72,6 +72,8 @@ import {
   writeReferenceArtifact,
 } from "./lib/production.mjs";
 
+import { registerNextEpisodeCover } from "./lib/next-episode-cover.mjs";
+
 function playerCharacterNameByKey() {
   const tablePath = path.join(localFilesRoot, "player-data", "ScenarioCharacterNameExcelTable.json");
   const payload = readJson(tablePath, []);
@@ -1178,8 +1180,10 @@ function productionRecord(workspace, params) {
   const temporaryPreviewOutput = `${previewOutput}.tmp-${process.pid}`;
   fs.copyFileSync(output, temporaryPreviewOutput);
   fs.renameSync(temporaryPreviewOutput, previewOutput);
+  const nextEpisodeCover = registerNextEpisodeCover(workspace.identity, output);
   writeJsonAtomic(paths.recording, {
     schemaVersion: 1,
+    nextEpisodeCover,
     completedAt: nowIso(),
     assemblyDigest: production.assembly.manifest.storyDigest,
     branchDigest: jsonDigest(production.preview.branches),
@@ -1190,6 +1194,7 @@ function productionRecord(workspace, params) {
   });
   return {
     stage: "production-record",
+    nextEpisodeCover,
     output: previewOutput,
     sourceOutput: output,
     size: fs.statSync(previewOutput).size,

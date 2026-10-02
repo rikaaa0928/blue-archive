@@ -57,7 +57,39 @@
         "abstract": {
           "TextJp": ""
         },
-        "previous": 11010
+        "previous": 11010,
+        "next": 11030
+      },
+      {
+        "title": {
+          "TextJp": "大人の力ってすごい！",
+          "TextCn": "大人的力量，不是盖的！",
+          "TextTw": "大人的力量，不是蓋的！",
+          "TextKr": "어른의 힘, 굉장해!",
+          "TextEn": "Being an Adult is Amazing!",
+          "TextTh": "พลังแห่งความเป็นผู้ใหญ่!"
+        },
+        "story_id": 11030,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11020,
+        "next": 11040
+      },
+      {
+        "title": {
+          "TextJp": "委員会の事情",
+          "TextCn": "委员会的苦衷",
+          "TextTw": "委員會的苦衷",
+          "TextKr": "위원회의 사정",
+          "TextEn": "The Task Force's Predicament",
+          "TextTh": "สถานการณ์ของคณะกรรมการ"
+        },
+        "story_id": 11040,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11030
       }
     ]
   },
@@ -185,7 +217,7 @@
         "title": {
           "TextJp": "第1次特別学力試験",
           "TextCn": "第一次特别学力考试",
-          "TextTw": "第一次特別學力考試",
+          "TextTw": "第1次特別學力測驗",
           "TextKr": "제1차 평가 시험",
           "TextEn": "The First Evaluation Exam",
           "TextTh": "การสอบประเมินครั้งที่ 1"
@@ -201,7 +233,7 @@
         "title": {
           "TextJp": "水面下に揺らめく影",
           "TextCn": "暗流涌动",
-          "TextTw": "暗流湧動",
+          "TextTw": "水面下搖曳的影子",
           "TextKr": "수면 아래의 것들",
           "TextEn": "What Lurks in the Depths",
           "TextTh": "สิ่งที่ซ่อนอยู่เบื้องลึก"
@@ -217,7 +249,7 @@
         "title": {
           "TextJp": "合宿、スタート！",
           "TextCn": "合宿，开始！",
-          "TextTw": "合宿，開始！",
+          "TextTw": "合宿，START！",
           "TextKr": "합숙, 시작합니다!",
           "TextEn": "Boot Camp, Here We Come!",
           "TextTh": "เริ่มแคมป์ฝึกฝน!"

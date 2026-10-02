@@ -1,9 +1,11 @@
+import { getCharacterVoice } from "./character-voices.mjs";
+
 export const anonymousNpcPresetVoice = Object.freeze({
   characterName: "NPC Neutral Raw Experiment v4",
-  voiceId: 35,
-  referenceId: "voice_193_8jCd8isNspPy",
-  voiceStatus: "ACTIVE",
-  providerSyncStatus: "SYNCED",
+  get voiceId() { return getCharacterVoice({}, this)?.voiceId; },
+  get referenceId() { return getCharacterVoice({}, this)?.referenceId; },
+  get voiceStatus() { return getCharacterVoice({}, this)?.voiceStatus; },
+  get providerSyncStatus() { return getCharacterVoice({}, this)?.providerSyncStatus; },
 });
 
 export function replaceStoryUsername(value) {

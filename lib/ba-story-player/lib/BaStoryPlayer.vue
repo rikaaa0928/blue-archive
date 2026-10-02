@@ -32,6 +32,7 @@ import type { ShowOption } from "@/types/events";
 import { Language, StorySummary } from "@/types/store";
 import { useElementSize } from "@vueuse/core";
 import eventBus from "./eventBus";
+import type { Events } from "./types/events";
 import { initPrivateState, usePlayerStore } from "./stores";
 
 export type PlayerProps = {
@@ -74,7 +75,7 @@ storySummary.value.summary = storySummary.value.summary.replaceAll(
   "[USERNAME]",
   props.userName || "エロマンガ"
 );
-const emit = defineEmits(["end", "error", "initiated"]);
+const emit = defineEmits(["end", "error", "initiated", "nextEpisodePreview"]);
 
 const { tabActivated, autoMode, runtimeMuted } = useUiState();
 watch(
@@ -115,6 +116,10 @@ function handleRecordOption(options: ShowOption[]) {
 }
 
 eventBus.on("option", handleRecordOption);
+function handleNextEpisodePreview(preview: Events["nextEpisodePreview"]) {
+  emit("nextEpisodePreview", preview);
+}
+eventBus.on("nextEpisodePreview", handleNextEpisodePreview);
 
 const playerHeight = ref(props.height);
 const playerWidth = ref(props.width);
@@ -435,6 +440,7 @@ watch(
 onUnmounted(() => {
   clearTimeout(recordOptionTimer);
   eventBus.off("option", handleRecordOption);
+  eventBus.off("nextEpisodePreview", handleNextEpisodePreview);
   dispose();
   window.removeEventListener("resize", updateFullScreenState);
 });
@@ -496,6 +502,7 @@ onDeactivated(() => {
           :record-mode="props.recordMode"
         />
         <BaDialog
+          :record-mode="props.recordMode"
           :player-height="playerHeight"
           :player-width="playerWidth"
           :style="{ width: `${playerWidth}px` }"

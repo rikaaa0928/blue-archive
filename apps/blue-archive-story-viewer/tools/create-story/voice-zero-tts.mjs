@@ -16,7 +16,8 @@ import {
   anonymousNpcPresetVoice,
   effectiveStoryTtsText,
 } from "./shared-config.mjs";
-import { requestZeroTts } from "./zerotts-api-client.mjs";
+import { getCharacterVoice, requireCharacterVoice, saveCharacterVoice, withCharacterVoiceLock } from "./character-voices.mjs";
+import { isMissingTaskAudio, requestZeroTts } from "./zerotts-api-client.mjs";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, "..", "..");
@@ -1155,13 +1156,19 @@ async function apiRequest(args, endpoint, options = {}) {
 }
 
 export async function uploadReference(args, reference) {
-  if (reference.presetReference && reference.referenceId) {
+  return withCharacterVoiceLock(args, reference.characterName, () => uploadCurrentReference(args, reference));
+}
+
+async function uploadCurrentReference(args, reference) {
+  if (reference.presetReference) {
+    reference = requireCharacterVoice(args, reference);
     console.log(
       `Reusing preset voice for ${reference.characterName}: ` +
         `${reference.referenceId}`,
     );
     return reference;
   }
+  const currentVoice = getCharacterVoice(args, reference);
   if (!/^[a-f0-9]{64}$/u.test(reference.audioFingerprint || "")) {
     throw new Error(`Missing reference audio fingerprint for ${reference.speaker}`);
   }
@@ -1174,16 +1181,20 @@ export async function uploadReference(args, reference) {
   form.append("audio", new Blob([audioBytes], { type: "audio/mpeg" }), path.basename(reference.audioPath));
   const listData = await apiRequest(args, "/voices");
   const voices = Array.isArray(listData) ? listData : listData?.items || [];
-  const existingVoice = voices.find(voice => voice.name === name);
+  const existingVoice = voices.find(voice => voice.referenceId === currentVoice?.referenceId && voice.name === name) || voices.find(voice => voice.name === name);
   const existingId = existingVoice?.referenceId;
-  if (existingId && reference.referenceId === existingId &&
-      reference.uploadedFingerprint === reference.audioFingerprint) {
-    return {
+  const selectionBaseline = reference.selectionFingerprint || reference.uploadedFingerprint;
+  const selectionChanged = selectionBaseline && selectionBaseline !== reference.audioFingerprint;
+  if (existingId && currentVoice?.referenceId === existingId && !selectionChanged) {
+    return saveCharacterVoice(args, {
       ...reference,
+      referenceId: existingId,
+      uploadedFingerprint: currentVoice.uploadedFingerprint,
+      selectionFingerprint: reference.audioFingerprint,
       voiceId: existingVoice.voiceId || existingVoice.id,
       voiceStatus: existingVoice.status || "READY",
       providerSyncStatus: existingVoice.providerSyncStatus,
-    };
+    });
   }
   // ZeroTTS has no audio replacement endpoint. Remove the stale named voice so
   // the new recording is the only active reference for this character.
@@ -1203,18 +1214,20 @@ export async function uploadReference(args, reference) {
     throw new Error(`ZeroTTS did not return a referenceId for ${name}`);
   }
 
-  return {
+  return saveCharacterVoice(args, {
     ...reference,
     voiceId: data.voiceId,
     referenceId: data.referenceId,
     voiceStatus: data.status,
     providerSyncStatus: data.providerSyncStatus,
     uploadedFingerprint: reference.audioFingerprint,
+    selectionFingerprint: reference.audioFingerprint,
     remoteName: name,
-  };
+  });
 }
 
 export async function createTask(args, line, reference, task) {
+  reference = requireCharacterVoice(args, reference);
   const generatedTextHash = textHash(line.text);
   if (
     task?.taskId &&
@@ -1268,6 +1281,7 @@ export async function createTask(args, line, reference, task) {
     status: data.status,
     audioPath: "",
     downloadedTaskId: "",
+    missingAudioRecoveryCount: 0,
     textLength: data.textLength,
     estimatedQuota: data.estimatedQuota,
     needsPublish: true,
@@ -1293,7 +1307,7 @@ async function createCollectiveTask(args, line, references, task) {
     text: line.text,
     members: line.members.map(member => ({
       speaker: member.speaker,
-      referenceId: references[member.speaker]?.referenceId || "",
+      referenceId: requireCharacterVoice(args, references[member.speaker] || member).referenceId,
     })),
   }));
 
@@ -1382,11 +1396,12 @@ async function pollTasks({ args, manifest, storyId, taskKeys }) {
   return { active };
 }
 
-async function pollSingleTask({ args, task, storyId }) {
+export async function pollSingleTask({ args, task, storyId }) {
   if (!task.taskId) {
     return { active: 0, failed: true };
   }
-  const completedAudioExists = task.audioPath && fs.existsSync(task.audioPath);
+  const completedAudioExists = task.audioPath && fs.existsSync(task.audioPath) &&
+    (!task.downloadedTaskId || task.downloadedTaskId === task.taskId);
   const npcEffectCurrent =
     task.speaker !== npcSpeakerKey ||
     task.audioEffectVersion === npcAudioEffectVersion;
@@ -1404,12 +1419,13 @@ async function pollSingleTask({ args, task, storyId }) {
         `Task ${task.taskId} failed/cancelled. Retrying... ` +
           `(${task.retryCount || 0}/2)`,
       );
+      const currentVoice = requireCharacterVoice(args, task);
       const retryData = await apiRequest(args, "/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text: task.text,
-          referenceId: task.referenceId,
+          referenceId: currentVoice.referenceId,
           model: args.model,
           format: "mp3",
           chunkLength: args.chunkLength,
@@ -1417,6 +1433,7 @@ async function pollSingleTask({ args, task, storyId }) {
           deliveryMode: "DOWNLOAD",
         }),
       });
+      task.referenceId = currentVoice.referenceId;
       task.taskId = retryData.taskId;
       task.status = retryData.status;
       task.retryCount = (task.retryCount || 0) + 1;
@@ -1438,7 +1455,40 @@ async function pollSingleTask({ args, task, storyId }) {
   task.updatedAt = new Date().toISOString();
 
   if (task.status === "COMPLETED") {
-    await downloadTaskAudio({ args, task, storyId });
+    try {
+      await downloadTaskAudio({ args, task, storyId });
+    } catch (error) {
+      if (!isMissingTaskAudio(error, task.taskId) || task.missingAudioRecoveryCount >= 1) {
+        throw error;
+      }
+      // A completed task can outlive its stored audio. Reuse downloaded audio
+      // above when available; otherwise replace only this missing result once.
+      const expiredTaskId = task.taskId;
+      const currentVoice = requireCharacterVoice(args, task);
+      const replacement = await apiRequest(args, "/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: taskGeneratedText(task), referenceId: currentVoice.referenceId,
+          model: args.model, format: "mp3", chunkLength: args.chunkLength,
+          temperature: args.temperature, deliveryMode: "DOWNLOAD",
+        }),
+      });
+      if (!replacement?.taskId || replacement.taskId === expiredTaskId) {
+        throw new Error(`ZeroTTS did not return a replacement task for missing audio: ${expiredTaskId}`);
+      }
+      Object.assign(task, {
+        taskId: replacement.taskId, status: replacement.status, referenceId: currentVoice.referenceId,
+        expiredTaskIds: [...(task.expiredTaskIds || []), expiredTaskId],
+        missingAudioRecoveryCount: (task.missingAudioRecoveryCount || 0) + 1,
+        audioPath: "", downloadedTaskId: "", downloadedText: "",
+        downloadedTextHash: "", downloadedAt: null,
+        resultUrl: null, audioDuration: null, fileSize: null, errorMessage: null,
+        needsPublish: true, retryCount: 0, generatedAt: new Date().toISOString(),
+      });
+      console.warn(`Task ${expiredTaskId} audio is missing; regenerating index ${task.index}: ${task.taskId}`);
+      return { active: 1, failed: false };
+    }
     return { active: 0, failed: false };
   }
   if (!terminalTaskStatuses.has(task.status)) {
@@ -1910,13 +1960,13 @@ async function main() {
     const taskKeys = voiceLines.map(line => String(line.index));
     let failedTasksCount = 0;
     while (true) {
-      const { active } = await pollTasks({
-        args,
-        manifest,
-        storyId,
-        taskKeys,
-      });
-      saveManifest(manifestPath, manifest);
+      let active;
+      try {
+        ({ active } = await pollTasks({ args, manifest, storyId, taskKeys }));
+      } finally {
+        // Persist downloads and replacement task IDs even if a later line fails.
+        saveManifest(manifestPath, manifest);
+      }
       console.log(`Polling round done, active tasks: ${active}`);
 
       failedTasksCount = taskKeys

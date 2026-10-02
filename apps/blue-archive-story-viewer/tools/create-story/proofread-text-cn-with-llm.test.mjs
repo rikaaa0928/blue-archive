@@ -214,3 +214,43 @@ test("runs two independent proofreading passes by default", async () => {
     fs.rmSync(cacheRoot, { recursive: true, force: true });
   }
 });
+
+test("cleans legacy headers before proofreading and removes headers returned by the model", async () => {
+  const cacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cn-prefix-test-"));
+  const story = {
+    GroupId: 11040,
+    content: [{
+      ScriptKr: "1;세리카;04;대사",
+      TextJp: "うう……",
+      TextTw: "1;茜香;04;嗚，嗚嗚……",
+      TextCn: "1;芹香;04;呜，呜呜……",
+      TextJpVoice: "[sad]うう……",
+      VoiceJp: "existing.mp3",
+    }],
+  };
+  const original = structuredClone(story.content[0]);
+  const ai = { models: { async generateContent(request) {
+    const prompt = JSON.parse(request.contents);
+    assert.doesNotMatch(request.contents, /1;(?:茜香|芹香);04;/u);
+    assert.equal(prompt.targetLines[0].currentTextCn, "呜，呜呜……");
+    return { text: JSON.stringify({ items: [{
+      index: 0, TextCn: "1;芹香;04;呜，呜呜……", issueTypes: [], rationale: "",
+    }] }) };
+  } } };
+  try {
+    const result = await proofreadStoryTextCnWithLlm(story, {
+      ai,
+      Type: { OBJECT: "OBJECT", ARRAY: "ARRAY", INTEGER: "INTEGER", STRING: "STRING" },
+      passes: 1,
+      characterNameMappings: new Map(),
+      cacheRoot,
+      refreshCache: true,
+      logger: { log() {}, warn() {} },
+    });
+    assert.deepEqual(story.content[0], { ...original, TextCn: "呜，呜呜……" });
+    assert.equal(result.deterministicSubtitleRows, 1);
+    assert.equal(result.netChanges.length, 1);
+  } finally {
+    fs.rmSync(cacheRoot, { recursive: true, force: true });
+  }
+});

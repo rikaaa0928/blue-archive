@@ -227,3 +227,21 @@ test("explicit refresh mode rebuilds existing OpenCC text", () => {
   assert.equal(content[0].TextCn, "宇沢玲纱发出了挑战。");
   assert.equal(stats.refreshedExisting, 1);
 });
+
+test("cleans source headers before OpenCC and repairs existing CN without rewriting prose", () => {
+  const content = [
+    { TextTw: "1;茜香;04;茜香在學園。", TextCn: "" },
+    { TextTw: "3;茜香;11;……呿。", TextCn: "3;芹香;11;……切。" },
+    { TextTw: "來源。", TextCn: "人工调整的译文。" },
+  ];
+  const stats = fillMissingTextCnFromTextTw(content, new Map([["茜香", "芹香"]]));
+  assert.deepEqual(content, [
+    { TextTw: "茜香在學園。", TextCn: "芹香在学园。" },
+    { TextTw: "……呿。", TextCn: "……切。" },
+    { TextTw: "來源。", TextCn: "人工调整的译文。" },
+  ]);
+  assert.equal(stats.filled, 1);
+  assert.equal(stats.refreshedExisting, 0);
+  assert.equal(stats.subtitlePrefixes.changedRows, 2);
+  assert.equal(convertTextTwToTextCnWithMappedNames("1;茜香;04;學園。", new Map()), "学园。");
+});

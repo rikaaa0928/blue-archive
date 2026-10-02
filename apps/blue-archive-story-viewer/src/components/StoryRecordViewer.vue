@@ -19,6 +19,7 @@
       :record-selections="recordSelections"
       @initiated="handleInitiated"
       @end="handleStoryEnd"
+      @next-episode-preview="handleNextEpisodePreview"
       @error="handleStoryError"
     />
   </div>
@@ -112,6 +113,10 @@ function startPlayback() {
   playbackStarted = true;
   startDeferredPlayback?.();
   (window as any).__STORY_RECORDING_STARTED__ = true;
+}
+
+function handleNextEpisodePreview(preview: unknown) {
+  (window as any).__SAVE_NEXT_EPISODE_PREVIEW__?.(preview);
 }
 
 function handleStoryEnd() {

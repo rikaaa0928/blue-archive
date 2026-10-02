@@ -16,6 +16,7 @@ import { loadTraditionalToSimplifiedCharacterNameMap } from "./ba-character-cata
 import { proofreadStoryTextCnWithLlm } from "./proofread-text-cn-with-llm.mjs";
 import { findMainStoryEpisode, loadMainStoryEpisodes } from "./main-story-modes.mjs";
 import { insertMainStoryBattleTransition } from "./main-story-battle-transition.mjs";
+import { normalizeStorySubtitlePrefixes } from "./normalize-subtitle-prefixes.mjs";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, "..", "..");
@@ -607,6 +608,12 @@ async function main() {
     convertRawRow(row, args.storyId),
   );
   const baL10n = await supplementFromBaL10n(args, content, sourceGroupIds);
+  const subtitlePrefixes = normalizeStorySubtitlePrefixes(content, {
+    fields: ["TextJp", "TextCn", "TextTw", "TextEn", "TextTh"],
+  });
+  if (subtitlePrefixes.changedRows) {
+    console.log(`Removed scene headers from display text: ${subtitlePrefixes.changedRows} rows`);
+  }
   const characterNameMappings = args.workbenchRawImport
     ? new Map()
     : await loadTraditionalToSimplifiedCharacterNameMap();

@@ -4,6 +4,10 @@ import url from "url";
 
 import OpenCC from "opencc-js";
 import { loadTraditionalToSimplifiedCharacterNameMap } from "./ba-character-catalog.mjs";
+import {
+  normalizeStorySubtitlePrefixes,
+  normalizeSubtitleText,
+} from "./normalize-subtitle-prefixes.mjs";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, "..", "..");
@@ -165,7 +169,7 @@ function convertTextTwToTextCn(textTw, characterNameMappings) {
     .sort(([left], [right]) =>
       [...right].length - [...left].length || left.localeCompare(right),
     );
-  let protectedText = textTw;
+  let protectedText = normalizeSubtitleText(textTw);
   let tokenPrefix = "\uE000BA_NAME_";
   while (protectedText.includes(tokenPrefix)) {
     tokenPrefix += "_";
@@ -266,6 +270,7 @@ export function fillMissingTextCnFromTextTw(
 
   const stats = {
     rows: content.length,
+    subtitlePrefixes: normalizeStorySubtitlePrefixes(content),
     emptyTextCn: 0,
     filled: 0,
     refreshedExisting: 0,

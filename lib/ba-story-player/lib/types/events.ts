@@ -211,6 +211,12 @@ export type Events = {
    */
   nextEpisode: ShowTitleOption;
   nextEpisodeDone: undefined;
+  nextEpisodePreview: {
+    storyIndex: number;
+    backgroundUrl: string;
+    hasBgm: boolean;
+    holdMs: number;
+  };
 
   //L2D层
   /**

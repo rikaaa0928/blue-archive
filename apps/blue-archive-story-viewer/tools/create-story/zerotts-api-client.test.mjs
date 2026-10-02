@@ -4,11 +4,22 @@ import test from "node:test";
 import {
   requestZeroTts,
   retryAfterMilliseconds,
+  ZeroTtsApiError,
+  isMissingTaskAudio,
 } from "./zerotts-api-client.mjs";
 
 function response(status, body, headers = {}) {
   return new Response(body, { status, headers });
 }
+
+test("missing task audio classification requires the exact download error", () => {
+  const details = { status: 500, endpoint: "/tasks/old/download", method: "GET", body: "missing object", apiMessage: "The specified key does not exist." };
+  assert.equal(isMissingTaskAudio(new ZeroTtsApiError(details), "old"), true);
+  for (const override of [{ method: "POST" }, { endpoint: "/tasks" }, { endpoint: "/tasks/other/download" }, { status: 404 }, { apiMessage: "service unavailable" }]) {
+    assert.equal(isMissingTaskAudio(new ZeroTtsApiError({ ...details, ...override }), "old"), false);
+  }
+  assert.equal(isMissingTaskAudio(new Error(details.apiMessage), "old"), false);
+});
 
 test("uses Retry-After before exponential backoff", () => {
   assert.equal(

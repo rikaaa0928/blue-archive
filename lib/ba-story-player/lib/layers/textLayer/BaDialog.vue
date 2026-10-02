@@ -202,6 +202,8 @@
 
 <script setup lang="ts">
 import eventBus from "@/eventBus";
+import { nextEpisodeBgmState, nextEpisodeHoldMs } from "@/nextEpisodePreview";
+import { storyHandler } from "@/index";
 import { usePlayerStore } from "@/stores";
 import { deepCopyObject } from "@/utils";
 import gsap from "gsap";
@@ -221,6 +223,8 @@ import StUnit from "@/layers/textLayer/components/StUnit.vue";
 import { useUiState } from "@/stores/state";
 import { Text } from "@/types/common";
 import {
+  PlayAudio,
+  BgParams,
   LoadingImageUrl,
   ResourceLoadState,
   ShowText,
@@ -271,6 +275,7 @@ const stToolTip = computed(() => {
 const props = withDefaults(defineProps<TextLayerProps>(), {
   playerHeight: 0,
   playerWidth: 0,
+  recordMode: false,
 });
 // 当出现option之类时阻止dialog的交互
 const preventInteract = ref(false);
@@ -550,6 +555,14 @@ function handleToBeContinued() {
 /**
  * 显示下一章标题
  */
+let previewBackgroundUrl = "";
+let previewHasBgm = false;
+let previewHoldTimer: ReturnType<typeof setTimeout> | undefined;
+function trackPreviewBackground(e: BgParams) { previewBackgroundUrl = e.url || ""; }
+function clearPreviewBackground() { previewBackgroundUrl = ""; }
+function trackPreviewAudio(e: PlayAudio) {
+  previewHasBgm = nextEpisodeBgmState(previewHasBgm, e);
+}
 function handleNextEpisode(e: ShowTitleOption) {
   showNextEpisodeLock = true;
   showNextEpisode.value = true;
@@ -620,7 +633,20 @@ function handleNextEpisode(e: ShowTitleOption) {
         "<"
       )
       .then(() => {
-        eventBus.emit("nextEpisodeDone");
+        const holdMs = nextEpisodeHoldMs(props.recordMode, previewHasBgm);
+        if (props.recordMode) {
+          eventBus.emit("nextEpisodePreview", {
+            storyIndex: storyHandler.currentStoryIndex,
+            backgroundUrl: previewBackgroundUrl,
+            hasBgm: previewHasBgm,
+            holdMs,
+          });
+        }
+        if (holdMs) {
+          previewHoldTimer = setTimeout(() => eventBus.emit("nextEpisodeDone"), holdMs);
+        } else {
+          eventBus.emit("nextEpisodeDone");
+        }
       });
   });
 }
@@ -781,6 +807,9 @@ onMounted(() => {
   eventBus.on("click", moveToNext);
   eventBus.on("toBeContinue", handleToBeContinued);
   eventBus.on("nextEpisode", handleNextEpisode);
+  eventBus.on("showBg", trackPreviewBackground);
+  eventBus.on("playL2D", clearPreviewBackground);
+  eventBus.on("playAudio", trackPreviewAudio);
   eventBus.on("popupImage", handlePopupImage);
   eventBus.on("popupVideo", handlePopupVideo);
   eventBus.on("hidePopup", handlePopupClose);
@@ -803,6 +832,10 @@ onUnmounted(() => {
   eventBus.off("click", moveToNext);
   eventBus.off("toBeContinue", handleToBeContinued);
   eventBus.off("nextEpisode", handleNextEpisode);
+  eventBus.off("showBg", trackPreviewBackground);
+  eventBus.off("playL2D", clearPreviewBackground);
+  eventBus.off("playAudio", trackPreviewAudio);
+  clearTimeout(previewHoldTimer);
   eventBus.off("popupImage", handlePopupImage);
   eventBus.off("popupVideo", handlePopupVideo);
   eventBus.off("hidePopup", handlePopupClose);
@@ -821,6 +854,7 @@ function buildTranslatorInfo(translator: string) {
  * 用来算比例的
  */
 type TextLayerProps = {
+  recordMode?: boolean;
   playerHeight: number; // 整块视口的高
   playerWidth: number; // 整块视口的宽
 };

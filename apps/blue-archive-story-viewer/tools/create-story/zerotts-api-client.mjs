@@ -2,6 +2,24 @@ const defaultRateLimitRetries = 12;
 const defaultRateLimitBackoffMs = 5_000;
 const defaultRateLimitMaxBackoffMs = 60_000;
 
+export class ZeroTtsApiError extends Error {
+  constructor({ status, endpoint, method, body, apiMessage }) {
+    super(`ZeroTTS HTTP ${status} (${method} ${endpoint}): ${body}`);
+    this.name = "ZeroTtsApiError";
+    this.status = status;
+    this.endpoint = endpoint;
+    this.method = method;
+    this.apiMessage = apiMessage;
+  }
+}
+
+export function isMissingTaskAudio(error, taskId) {
+  return error instanceof ZeroTtsApiError &&
+    error.status === 500 && error.method === "GET" &&
+    error.endpoint === `/tasks/${taskId}/download` &&
+    error.apiMessage === "The specified key does not exist.";
+}
+
 function sleep(milliseconds) {
   return new Promise(resolve => setTimeout(resolve, milliseconds));
 }
@@ -65,7 +83,13 @@ export async function requestZeroTts({
     }
 
     if (!response.ok) {
-      throw new Error(`ZeroTTS HTTP ${response.status}: ${await response.text()}`);
+      const body = await response.text();
+      let payload;
+      try { payload = JSON.parse(body); } catch {}
+      throw new ZeroTtsApiError({
+        status: response.status, endpoint, method: options.method || "GET",
+        body, apiMessage: payload?.message,
+      });
     }
 
     const contentType = response.headers.get("content-type") || "";

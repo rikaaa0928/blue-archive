@@ -16,6 +16,10 @@ import {
   parseScenarioScriptSpeakers,
 } from "./scenario-script-speakers.mjs";
 import { verifyCnProofreadDiff } from "./verify-cn-proofread-diff.mjs";
+import {
+  normalizeStorySubtitlePrefixes,
+  normalizeSubtitleText,
+} from "./normalize-subtitle-prefixes.mjs";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, "..", "..");
@@ -160,7 +164,7 @@ function collectTextUnits(story) {
       speaker: inferSpeaker(unit),
       speakerCandidates: parseScenarioScriptSpeakers(unit).speakers,
       textJp: String(unit.TextJp ?? ""),
-      textTw: String(unit.TextTw ?? ""),
+      textTw: normalizeSubtitleText(unit.TextTw),
       textCn: String(unit.TextCn ?? ""),
       scriptKr: String(unit.ScriptKr ?? ""),
     }))
@@ -427,6 +431,10 @@ export function validateProofreadBatch(parsed, batch) {
     if (typeof item.TextCn !== "string" || !item.TextCn.trim()) {
       throw new Error(`TextCn must remain non-empty at index ${item.index}`);
     }
+    item.TextCn = normalizeSubtitleText(item.TextCn);
+    if (!item.TextCn.trim()) {
+      throw new Error(`TextCn must remain non-empty at index ${item.index}`);
+    }
     if (!Array.isArray(item.issueTypes) || typeof item.rationale !== "string") {
       throw new Error(`Invalid audit fields at index ${item.index}`);
     }
@@ -559,6 +567,9 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
   const cacheRoot = options.cacheRoot || defaultCacheRoot;
   const mappings = options.characterNameMappings ||
     await loadTraditionalToSimplifiedCharacterNameMap();
+  const deterministicSubtitles = normalizeStorySubtitlePrefixes(story.content, {
+    fields: ["TextCn"],
+  });
   const deterministicNames = normalizeExistingTextCnCharacterNames(
     story.content,
     mappings,
@@ -690,6 +701,7 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
     thinkingLevel,
     guidance: String(options.guidance ?? "").trim(),
     deterministicNameRows: deterministicNames.changedRows,
+    deterministicSubtitleRows: deterministicSubtitles.changedRows,
     textUnits: textUnits.length,
     batches: batches.length,
     cacheHits,

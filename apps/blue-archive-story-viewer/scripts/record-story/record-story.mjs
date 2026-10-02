@@ -4,6 +4,7 @@ import fs from 'fs';
 import { execFileSync } from 'child_process';
 import { normalizeStoryPath } from '../../tools/create-story/story-path.mjs';
 import { resolveRecordOutputPath } from './record-output-path.mjs';
+import { downloadNextEpisodePreview } from './next-episode-preview.mjs';
 
 const captureSampleRate = 48000;
 
@@ -173,6 +174,8 @@ async function main() {
 
   const finalDest = path.resolve(videosDir, `${output.relativeBasePath}.webm`);
   const syncMetadataDest = finalDest.replace(/\.webm$/, '.sync.json');
+  const nextEpisodeMetadataDest = finalDest.replace(/\.webm$/, '.next-episode.json');
+  fs.rmSync(nextEpisodeMetadataDest, { force: true });
   const tempAudioDest = path.join(
     outputDirectory,
     `temp_audio_${Date.now()}.webm`,
@@ -213,6 +216,14 @@ async function main() {
   // ready. Measuring before newPage() also counts page creation latency and
   // shifts the separately captured audio later by roughly that duration.
   const videoStartTime = Date.now();
+  const previewDownloads = [];
+  let previewDownloadError;
+  await page.exposeFunction('__SAVE_NEXT_EPISODE_PREVIEW__', preview => {
+    const download = downloadNextEpisodePreview(context.request, preview, nextEpisodeMetadataDest)
+      .catch(error => { previewDownloadError = error; });
+    previewDownloads.push(download);
+    return download;
+  });
   const isPopupFallbackAttempt = (message, location = '') => {
     if (message.startsWith('[popup fallback] both candidates failed:')) {
       return false;
@@ -467,6 +478,8 @@ async function main() {
     console.log(`Reached fallback timeout of ${fallbackTimeout / 1000} seconds. Stopping the recording forcefully...`);
   }
 
+  await Promise.all(previewDownloads);
+  if (previewDownloadError) throw previewDownloadError;
   console.log('Story play ended natively. Wrapping up audio streams...');
   await page.evaluate(async () => {
     if (!Number.isFinite(window.__RECORDING_DIALOG_MARKER_PERF__)) {
