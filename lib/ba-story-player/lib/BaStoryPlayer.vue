@@ -362,7 +362,7 @@ function resetLive2d() {
 }
 
 let deferredPlaybackStarted = false;
-function startDeferredPlayback() {
+function startDeferredPlayback(index?: number) {
   if (!props.deferPlayback || deferredPlaybackStarted) {
     return;
   }
@@ -370,7 +370,11 @@ function startDeferredPlayback() {
   eventBus.emit("loaded");
   eventBus.emit("hidemenu");
   autoMode.value = props.recordMode || false;
-  storyHandler.storyPlay().then();
+  if (typeof index === "number" && Number.isSafeInteger(index) && index > 0) {
+    changeStoryIndex(index);
+  } else {
+    storyHandler.storyPlay().then();
+  }
 }
 
 defineExpose({

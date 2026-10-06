@@ -89,7 +89,39 @@
         "abstract": {
           "TextJp": ""
         },
-        "previous": 11030
+        "previous": 11030,
+        "next": 11050
+      },
+      {
+        "title": {
+          "TextJp": "セリカの平凡な一日",
+          "TextCn": "芹香平凡的一天",
+          "TextTw": "茜香平凡的一天",
+          "TextKr": "세리카의 평범한 하루",
+          "TextEn": "A Day in the Life of Serika",
+          "TextTh": "วันธรรมดาๆ ของเซริกะ"
+        },
+        "story_id": 11050,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11040,
+        "next": 11060
+      },
+      {
+        "title": {
+          "TextJp": "救出作戦！",
+          "TextCn": "解救作战！",
+          "TextTw": "解救作戰！",
+          "TextKr": "구출 작전!",
+          "TextEn": "Rescue Mission!",
+          "TextTh": "ปฏิบัติการช่วยชีวิต!"
+        },
+        "story_id": 11060,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11050
       }
     ]
   },
@@ -281,7 +313,7 @@
         "title": {
           "TextJp": "合宿初日の夜",
           "TextCn": "合宿第一天的夜晚",
-          "TextTw": "合宿第一天的夜晚",
+          "TextTw": "合宿初日的夜晚",
           "TextKr": "합숙의 첫날 밤",
           "TextEn": "First Night of Boot Camp",
           "TextTh": "คืนแรกในแคมป์ฝึกฝน"
@@ -297,7 +329,7 @@
         "title": {
           "TextJp": "補習授業部の模擬試験",
           "TextCn": "补习部的模拟考试",
-          "TextTw": "補習部的模擬考試",
+          "TextTw": "補課部的模擬測驗",
           "TextKr": "제1차 모의 시험",
           "TextEn": "The First Mock Exam",
           "TextTh": "การสอบเสมือนจริงครั้งที่ 1"
@@ -313,7 +345,7 @@
         "title": {
           "TextJp": "正義実現委員会の副委員長（１）",
           "TextCn": "正义实现委员会的副委员长（1）",
-          "TextTw": "正義實現委員會的副委員長（１）",
+          "TextTw": "實現正義部的副部長（１）",
           "TextKr": "정의실현부의 부부장 1",
           "TextEn": "Justice Task Force Vice President Part 1",
           "TextTh": "รองหัวหน้าชมรมทวงความยุติธรรม 1"

@@ -354,7 +354,7 @@ export const CharacterLayerInstance: CharacterLayer = {
     const colorFilter = new ColorOverlayFilter([0, 0, 0], 0);
     // 高光和剪影是互斥的, 所以只取一个
     const highlightEffect = data.effects.find(effect =>
-      ["black", "white"].includes(effect.effect)
+      ["black", "white"].includes(effect.effect.toLowerCase())
     );
 
     if (!data.highlight) {
@@ -366,7 +366,7 @@ export const CharacterLayerInstance: CharacterLayer = {
         effect => effect.effect !== highlightEffect.effect
       );
       colorFilter.color =
-        highlightEffect.effect === "black" ? [0, 0, 0] : [1, 1, 1];
+        highlightEffect.effect.toLowerCase() === "black" ? [0, 0, 0] : [1, 1, 1];
       colorFilter.alpha = 1;
     }
     if (

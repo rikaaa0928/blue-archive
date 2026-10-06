@@ -347,6 +347,7 @@ const activeReferenceSpeaker = ref(""); const referenceDetail = ref(null); const
 const speakerContextStory = ref(null); const speakerPlayerIndex = ref(undefined);
 const activeSpeakerKey = ref(""); const activeSpeakerIndex = ref(null); const speakerOccurrenceSelection = ref({});
 const speakerPlayerReady = ref(false); const pendingSpeakerIndex = ref(null); const locatedSpeakerIndex = ref(null);
+let startSpeakerPlayback: ((index?: number) => void) | null = null;
 const speakerPlayerMuted = ref(true);
 const copiedSpeakerKey = ref("");
 const speakerBatchSelection = ref(new Set());
@@ -394,9 +395,22 @@ const speakerContextPlayerKey = computed(() => `${props.workspaceId}:${productio
 function speakerIndices(item) { return [...new Set((item.storyIndices || (Number.isSafeInteger(item.storyIndex) ? [item.storyIndex] : [])).map(Number).filter(Number.isSafeInteger))]; }
 function selectedSpeakerIndex(item) { return Number.isSafeInteger(speakerOccurrenceSelection.value[item.stableKey]) ? speakerOccurrenceSelection.value[item.stableKey] : (speakerIndices(item)[0] ?? null); }
 function speakerContextRows(item) { const index = selectedSpeakerIndex(item); const rows = (production.value?.story || []).filter(row => row.TextJp || row.TextTw || row.TextCn); const position = rows.findIndex(row => row.index === index); if (position < 0) return (production.value?.story || []).slice(Math.max(0, index - 2), index + 3); return rows.slice(Math.max(0, position - 2), position + 3); }
-async function applySpeakerPlayerIndex(index) { speakerPlayerIndex.value = undefined; await nextTick(); window.setTimeout(() => { speakerPlayerIndex.value = index; locatedSpeakerIndex.value = index; }, 300); }
+async function applySpeakerPlayerIndex(index) {
+  if (startSpeakerPlayback) {
+    const start = startSpeakerPlayback;
+    startSpeakerPlayback = null;
+    start(index);
+  } else {
+    speakerPlayerIndex.value = undefined;
+    await nextTick();
+    speakerPlayerIndex.value = index;
+  }
+  locatedSpeakerIndex.value = index;
+}
 async function locateSpeaker(item, index) { activeSpeakerKey.value = item.stableKey; activeSpeakerIndex.value = index; speakerOccurrenceSelection.value = { ...speakerOccurrenceSelection.value, [item.stableKey]: index }; await loadSpeakerContextStory(); if (!speakerPlayerReady.value) { pendingSpeakerIndex.value = index; return; } await applySpeakerPlayerIndex(index); }
-async function handleSpeakerPlayerInitiated() { speakerPlayerReady.value = true; if (!Number.isSafeInteger(pendingSpeakerIndex.value)) return; const index = pendingSpeakerIndex.value; pendingSpeakerIndex.value = null; await applySpeakerPlayerIndex(index); }
+async function handleSpeakerPlayerInitiated(startPlayback: (index?: number) => void) { startSpeakerPlayback = startPlayback; speakerPlayerReady.value = true; if (!Number.isSafeInteger(pendingSpeakerIndex.value)) return; const index = pendingSpeakerIndex.value; pendingSpeakerIndex.value = null; await applySpeakerPlayerIndex(index); }
+function resetSpeakerPlayer() { startSpeakerPlayback = null; speakerPlayerReady.value = false; speakerPlayerIndex.value = undefined; pendingSpeakerIndex.value = null; locatedSpeakerIndex.value = null; }
+watch(speakerContextPlayerKey, resetSpeakerPlayer);
 const knownSpeakers = computed(() => { const byKey = new Map(); for (const item of production.value?.voice.speakers.items || []) if (item.resolution?.type === "character") byKey.set(item.resolution.stableKey, item.resolution); return [...byKey.values()]; });
 const speakerCharacterOptions = computed(() => {
   const isUsableCharacter = item => item?.stableKey && item.stableKey !== "???" && item.characterName !== "？？？";
@@ -461,6 +475,6 @@ const isEventStory = computed(() => props.status?.workspace?.identity?.type === 
 const isMainStory = computed(() => props.status?.workspace?.identity?.type === "main");
 function shortDigest(value) { return String(value || "").replace("sha256:", "").slice(0, 10); } function formatTime(value) { return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : ""; }
 
-watch(() => props.workspaceId, () => { speakerContextStory.value = null; speakerPlayerReady.value = false; pendingSpeakerIndex.value = null; locatedSpeakerIndex.value = null; activeSpeakerKey.value = ""; speakerBatchSelection.value = new Set(); selectedCnRunId.value = ""; selectedCnRun.value = null; selectedScriptRunId.value = ""; selectedScriptRun.value = null; load(); }); watch(() => props.section, next => { if (next !== "production-voice") { speakerPlayerReady.value = false; locatedSpeakerIndex.value = null; return; } if (production.value?.voice.speakers.scannedAt) loadSpeakerContextStory().catch(cause => emit("error", cause)); }); watch(() => props.latestJob?.status, (next, previous) => { if (next && next !== "running" && previous === "running") load(); });
+watch(() => props.workspaceId, () => { speakerContextStory.value = null; resetSpeakerPlayer(); activeSpeakerKey.value = ""; speakerBatchSelection.value = new Set(); selectedCnRunId.value = ""; selectedCnRun.value = null; selectedScriptRunId.value = ""; selectedScriptRun.value = null; load(); }); watch(() => props.section, next => { if (next !== "production-voice") { resetSpeakerPlayer(); return; } if (production.value?.voice.speakers.scannedAt) loadSpeakerContextStory().catch(cause => emit("error", cause)); }); watch(() => props.latestJob?.status, (next, previous) => { if (next && next !== "running" && previous === "running") load(); });
 onMounted(load);
 </script>

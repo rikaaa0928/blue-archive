@@ -10,6 +10,7 @@ import {
 import { ShowOption, StArgs } from "@/types/events";
 import * as utils from "./utils";
 import { getText } from "./utils";
+import { characterScriptPattern, DEFAULT_CHARACTER_FACE, setCharacterAtPosition } from "./characterScript";
 
 type IStoryRawUnitParserFn = {
   reg: RegExp;
@@ -218,7 +219,7 @@ const StoryRawUnitParserUnit: IStoryRawUnitParserUnit = {
   character: {
     // 5;세리카;12;부장은 옆방에서 자고 있어. 내가 가서 데려올게.
     // 初始位置;人名(用来xxhash);spine表情动画编号;说话(如果有)
-    reg: /^(?!#)([1-5]);([^;\n]+);([^;\n]+);?([^;\n]+)?/,
+    reg: characterScriptPattern,
     fn(
       match: RegExpExecArray,
       unit: StoryUnit,
@@ -250,10 +251,10 @@ const StoryRawUnitParserUnit: IStoryRawUnitParserUnit = {
             avatarUrl,
           };
         }
-        unit.characters.push({
+        setCharacterAtPosition(unit.characters, {
           CharacterName,
           position: Number(match[1]),
-          face: match[3],
+          face: match[3] || DEFAULT_CHARACTER_FACE,
           highlight: Boolean(match[4]),
           //添加全息人物特效
           signal: characterInfo.Shape === "Signal",
