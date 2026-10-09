@@ -67,7 +67,7 @@ import {
 loadEnvFiles();
 await ensureLocalSpineResources();
 
-const host = "127.0.0.1";
+const host = process.env.STORY_WORKBENCH_HOST || "127.0.0.1";
 const port = Number(process.env.STORY_WORKBENCH_PORT || 4178);
 const resourceAudioExtensions = new Set([".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav"]);
 const automaticActions = new Set([
@@ -1126,5 +1126,5 @@ const server = http.createServer(async (request, response) => {
 
 server.listen(port, host, () => {
   console.log(`Story Production Workbench: http://${host}:${port}`);
-  console.log("Only localhost connections are accepted.");
+  console.log(`Listening on ${host}:${port}`);
 });

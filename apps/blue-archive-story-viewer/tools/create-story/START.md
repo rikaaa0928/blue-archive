@@ -40,7 +40,10 @@ docker build -t ba-asset-downloader:v2.3.0 \
 pnpm -C apps/blue-archive-story-viewer story-workbench
 ```
 
-浏览器打开 `http://127.0.0.1:4178`。工作台只接受 localhost 连接。活动和主线都可以批量选择
+浏览器打开 `http://127.0.0.1:4178`。默认只监听 localhost；远端机器需要局域网访问时，在应用
+`.env` 中配置 `STORY_WORKBENCH_HOST=192.168.0.121`（替换为该机器的局域网地址），
+`STORY_WORKBENCH_PORT` 默认是 `4178`，并在防火墙允许客户端访问此端口。
+活动和主线都可以批量选择
 全部或部分片段；默认“一键完成”会采用生成结果和默认 NPC，保留已选分支，仅为空缺页面补
 第一个选项，并录制到完整性验收，
 也可只推进到人工审核后再继续。简中默认使用 `gemini-3.1-pro-preview`，语音情感标注默认使用

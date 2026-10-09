@@ -45,7 +45,7 @@
         </button>
       </nav>
       </template>
-      <div class="sidebar-foot">仅监听 127.0.0.1<br />大版本隔离，分支内保留增量记录</div>
+      <div class="sidebar-foot">剧情制作工作台<br />大版本隔离，分支内保留增量记录</div>
     </aside>
 
     <main class="main">
