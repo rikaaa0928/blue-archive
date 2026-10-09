@@ -11,6 +11,7 @@ import { installVirtualClock } from './virtual-clock.mjs';
 import { loadExportConfig, validateCanvasStory } from './export-config.mjs';
 import { downloadNextEpisodePreview } from '../../scripts/record-story/next-episode-preview.mjs';
 import { scaleAtlasPixels, atlasPages } from './spine-atlas.mjs';
+import { recordingServerOptions } from './recording-server.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(root, '../..');
 const require = createRequire(path.join(appRoot, 'scripts/record-story/package.json'));
@@ -48,7 +49,7 @@ async function main() {
   console.log(`Offline renderer PID ${process.pid}`);
   server = await createServer({
     configFile: false, css: { postcss: { plugins: [] } }, root, publicDir: path.join(appRoot, 'public'),
-    server: { host: '127.0.0.1', port: 5184, strictPort: true, fs: { allow: [path.resolve(appRoot, '../..')] } },
+    server: recordingServerOptions(path.resolve(appRoot, '../..')),
     plugins: [{ name: 'offline-recording', configureServer(server) {
       server.middlewares.use('/export-config.json', (_request, response) => {
         response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({language:exportConfig.language,recordSelections:exportConfig.recordSelections}));
