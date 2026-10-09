@@ -23,8 +23,11 @@ test('canvas recording is opt-in and unknown recording modes fail before executi
   const { recordingModeArguments } = await import('./stage-runner.mjs');
   assert.deepEqual(recordingModeArguments({}), []);
   assert.deepEqual(recordingModeArguments({recordingMode:'realtime'}), []);
-  assert.deepEqual(recordingModeArguments({recordingMode:'canvas'}), ['--recording-mode=canvas','--adaptive-frames=true']);
-  assert.deepEqual(recordingModeArguments({recordingMode:'canvas',adaptiveFrames:false}), ['--recording-mode=canvas','--adaptive-frames=false']);
+  assert.deepEqual(recordingModeArguments({recordingMode:'canvas'}), ['--recording-mode=canvas','--adaptive-frames=true','--encoder-backend=webcodecs','--encoder-queue=12']);
+  assert.deepEqual(recordingModeArguments({recordingMode:'canvas',adaptiveFrames:false}), ['--recording-mode=canvas','--adaptive-frames=false','--encoder-backend=webcodecs','--encoder-queue=12']);
   assert.throws(()=>recordingModeArguments({recordingMode:'canvas',adaptiveFrames:'false'}), /must be boolean/);
+  assert.deepEqual(recordingModeArguments({recordingMode:'canvas',encoderBackend:'svt-av1',encoderQueue:24}), ['--recording-mode=canvas','--adaptive-frames=true','--encoder-backend=svt-av1','--encoder-queue=24']);
+  assert.throws(()=>recordingModeArguments({encoderBackend:'unknown'}), /Unsupported encoder backend/);
+  assert.throws(()=>recordingModeArguments({encoderQueue:33}), /encoderQueue/);
   assert.throws(()=>recordingModeArguments({recordingMode:'other'}), /Unsupported recording mode/);
 });

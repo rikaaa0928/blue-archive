@@ -49,6 +49,8 @@ export type PlayerProps = {
   recordMode?: boolean;
   /** Backing pixel density for offline export; logical stage coordinates stay unchanged. */
   renderResolution?: number;
+  /** Preserve WebGL pixels while an offline exporter copies the canvas. */
+  preserveDrawingBuffer?: boolean;
   /** Temporarily mute this player without changing persisted volume settings. */
   muted?: boolean;
   /** Initialize all layers and audio, but wait for startDeferredPlayback(). */

@@ -121,6 +121,8 @@ export type PlayerConfigs = PlayerProps & { height: number };
 export type PlayerProps = {
   /** Backing pixel density for offline export. */
   renderResolution?: number;
+  /** Retain WebGL pixels for offline Canvas composition. */
+  preserveDrawingBuffer?: boolean;
   story: TranslatedStoryUnit;
   dataUrl: string;
   localResourceUrl?: string;

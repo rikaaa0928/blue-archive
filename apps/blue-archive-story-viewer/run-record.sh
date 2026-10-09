@@ -14,9 +14,11 @@ CLEAR_BROWSER_CACHE="false"
 STORY_FILE=""
 RECORDING_MODE="realtime"
 ADAPTIVE_FRAMES="false"
+ENCODER_BACKEND="webcodecs"
+ENCODER_QUEUE="12"
 
 usage() {
-  echo "Usage: ./run-record.sh [story-path] [--story-file=/path/to/story.json] [--recording-mode=realtime|canvas] [--adaptive-frames=true|false] [--headless|--no-headless] [--clear-browser-cache] [--subtitle=all|cn|en]"
+  echo "Usage: ./run-record.sh [story-path] [--story-file=/path/to/story.json] [--recording-mode=realtime|canvas] [--adaptive-frames=true|false] [--encoder-backend=webcodecs|svt-av1] [--encoder-queue=4..32] [--headless|--no-headless] [--clear-browser-cache] [--subtitle=all|cn|en]"
   echo "Example: ./run-record.sh groupStory/1102 --no-headless"
   echo "Example: ./run-record.sh eventStory/10014005"
   echo "Example: ./run-record.sh eventStory/10014005 --subtitle=en"
@@ -36,6 +38,20 @@ for arg in "$@"; do
       ;;
     --adaptive-frames=true|--adaptive-frames=false)
       ADAPTIVE_FRAMES="${arg#*=}"
+      ;;
+    --encoder-backend=webcodecs|--encoder-backend=svt-av1)
+      ENCODER_BACKEND="${arg#*=}"
+      ;;
+    --encoder-backend=*)
+      echo "Unsupported encoder backend: ${arg#*=}" >&2
+      exit 1
+      ;;
+    --encoder-queue=*)
+      ENCODER_QUEUE="${arg#*=}"
+      if ! [[ "$ENCODER_QUEUE" =~ ^[0-9]+$ ]] || [ "$ENCODER_QUEUE" -lt 4 ] || [ "$ENCODER_QUEUE" -gt 32 ]; then
+        echo "Encoder queue must be an integer from 4 to 32" >&2
+        exit 1
+      fi
       ;;
     --recording-mode=realtime|--recording-mode=canvas)
       RECORDING_MODE="${arg#*=}"
@@ -155,6 +171,7 @@ JS
     CANVAS_SOURCE=$(echo "$CANVAS_PATHS" | head -n 1)
     CANVAS_BASE=$(echo "$CANVAS_PATHS" | tail -n 1)
     CANVAS_ARGS=("--super-resolution" "--story-path=$STORY_PATH" "--story-file=$CANVAS_SOURCE" "--subtitle=$language" "--output=$PROJECT_DIR/scripts/record-story/videos/$CANVAS_BASE.mp4" "--label=workbench-${STORY_PATH//\//-}-$language-$(date +%s)-$$")
+    CANVAS_ARGS+=("--encoder-backend=$ENCODER_BACKEND" "--encoder-queue=$ENCODER_QUEUE")
     if [ "$ADAPTIVE_FRAMES" = "true" ]; then CANVAS_ARGS+=("--adaptive-frames"); fi
     if [ "$HEADLESS" = "false" ]; then CANVAS_ARGS+=("--no-headless"); fi
     node "$PROJECT_DIR/tools/offline-render/render-story.mjs" "${CANVAS_ARGS[@]}"

@@ -1139,7 +1139,11 @@ export function recordingModeArguments(params = {}) {
   const mode = params.recordingMode ?? 'realtime';
   if (!['realtime', 'canvas'].includes(mode)) throw new Error(`Unsupported recording mode: ${mode}`);
   if (params.adaptiveFrames !== undefined && typeof params.adaptiveFrames !== 'boolean') throw new Error('adaptiveFrames must be boolean');
-  return mode === 'canvas' ? ['--recording-mode=canvas', `--adaptive-frames=${params.adaptiveFrames !== false}`] : [];
+  const encoderBackend = params.encoderBackend ?? 'webcodecs';
+  const encoderQueue = params.encoderQueue ?? 12;
+  if (!['webcodecs', 'svt-av1'].includes(encoderBackend)) throw new Error(`Unsupported encoder backend: ${encoderBackend}`);
+  if (!Number.isInteger(encoderQueue) || encoderQueue < 4 || encoderQueue > 32) throw new Error('encoderQueue must be an integer from 4 to 32');
+  return mode === 'canvas' ? ['--recording-mode=canvas', `--adaptive-frames=${params.adaptiveFrames !== false}`, `--encoder-backend=${encoderBackend}`, `--encoder-queue=${encoderQueue}`] : [];
 }
 
 function productionRecord(workspace, params) {
@@ -1198,6 +1202,7 @@ function productionRecord(workspace, params) {
     recordingMode: params.recordingMode ?? "realtime",
     ...(params.recordingMode === "canvas" ? { videoCodec: "av1" } : {}),
     adaptiveFrames: params.recordingMode === "canvas" && params.adaptiveFrames !== false,
+    ...(params.recordingMode === "canvas" ? { encoderBackend: params.encoderBackend ?? "webcodecs", encoderQueue: params.encoderQueue ?? 12 } : {}),
     nextEpisodeCover,
     completedAt: nowIso(),
     assemblyDigest: production.assembly.manifest.storyDigest,
@@ -1212,6 +1217,7 @@ function productionRecord(workspace, params) {
     recordingMode: params.recordingMode ?? "realtime",
     ...(params.recordingMode === "canvas" ? { videoCodec: "av1" } : {}),
     adaptiveFrames: params.recordingMode === "canvas" && params.adaptiveFrames !== false,
+    ...(params.recordingMode === "canvas" ? { encoderBackend: params.encoderBackend ?? "webcodecs", encoderQueue: params.encoderQueue ?? 12 } : {}),
     nextEpisodeCover,
     output: previewOutput,
     sourceOutput: output,

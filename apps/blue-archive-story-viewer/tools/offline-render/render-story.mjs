@@ -12,6 +12,8 @@ import { loadExportConfig, validateCanvasStory } from './export-config.mjs';
 import { downloadNextEpisodePreview } from '../../scripts/record-story/next-episode-preview.mjs';
 import { scaleAtlasPixels, atlasPages } from './spine-atlas.mjs';
 import { recordingServerOptions } from './recording-server.mjs';
+import { renderBatch } from './render-batch.mjs';
+import { startSvtEncoder } from './svt-encoder.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(root, '../..');
 const require = createRequire(path.join(appRoot, 'scripts/record-story/package.json'));
@@ -21,6 +23,10 @@ const flags = Object.fromEntries(process.argv.slice(2).map(arg => {
 }));
 const width = Number(flags.width || 3840), height = Number(flags.height || 2160), fps = Number(flags.fps || 60);
 const adaptive = !!flags['adaptive-frames'];
+const encoderBackend = String(flags['encoder-backend'] || 'webcodecs');
+const queueDepth = Number(flags['encoder-queue'] || 12);
+if (!['webcodecs', 'svt-av1'].includes(encoderBackend)) throw new Error('Unsupported encoder backend');
+if (!Number.isInteger(queueDepth) || queueDepth < 4 || queueDepth > 32) throw new Error('Encoder queue must be an integer from 4 to 32');
 const exportConfig = loadExportConfig(flags, appRoot);
 const { source, story, maxSeconds } = exportConfig;
 validateCanvasStory(story);
@@ -35,7 +41,7 @@ const digest = input => createHash('sha256').update(input).digest('hex');
 function mediaInfo(file) {
   return JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height,sample_rate:format=duration', '-of', 'json', file], { encoding: 'utf8' }));
 }
-let server, browser;
+let server, browser, svtEncoder, svtSockets;
 const errors = [], audio = new Map();
 const resources = [];
 function sampleResources() {
@@ -47,6 +53,8 @@ function sampleResources() {
 }
 async function main() {
   console.log(`Offline renderer PID ${process.pid}`);
+  const video = path.join(directory, 'video-only.mp4');
+  if (encoderBackend === 'svt-av1') svtEncoder = startSvtEncoder({ width, height, fps, output: video, log: path.join(directory, 'svt-encoder.log') });
   server = await createServer({
     configFile: false, css: { postcss: { plugins: [] } }, root, publicDir: path.join(appRoot, 'public'),
     server: recordingServerOptions(path.resolve(appRoot, '../..')),
@@ -59,6 +67,21 @@ async function main() {
       });
     } }],
   });
+  if (svtEncoder) {
+    const { WebSocketServer } = createRequire(import.meta.resolve('vite'))('ws');
+    svtSockets = new WebSocketServer({ noServer: true, maxPayload: width * height * 4 + 4 });
+    server.httpServer.on('upgrade', (request, socket, head) => {
+      if (request.url === '/raw-frames') svtSockets.handleUpgrade(request, socket, head, client => svtSockets.emit('connection', client));
+    });
+    svtSockets.on('connection', socket => {
+      socket.on('error', error => errors.push(String(error)));
+      socket.on('message', (data, binary) => {
+        svtEncoder.frame(data, binary).then(() => { if (socket.readyState === 1) socket.send(JSON.stringify({ index: data.readUInt32LE(0) })); }, error => {
+          if (socket.readyState === 1) socket.send(JSON.stringify({ error: String(error) }));
+        });
+      });
+    });
+  }
   await server.listen();
   browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }), headless: !flags['no-headless'], args: [
     '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
@@ -137,7 +160,7 @@ async function main() {
   header.write('DKIF'); header.writeUInt16LE(32, 6); header.write('AV01', 8);
   header.writeUInt16LE(width, 12); header.writeUInt16LE(height, 14);
   header.writeUInt32LE(fps, 16); header.writeUInt32LE(1, 20);
-  fs.writeFileSync(bitstream, header);
+  if (encoderBackend === 'webcodecs') fs.writeFileSync(bitstream, header);
   await page.exposeFunction('__OFFLINE_VIDEO_CHUNK__', (chunk, timestamp) => {
     const bytes = Buffer.from(chunk, 'base64'), frameHeader = Buffer.alloc(12);
     frameHeader.writeUInt32LE(bytes.length);
@@ -202,43 +225,53 @@ async function main() {
     await document.fonts.ready;
     if (!document.fonts.check('16px "Resource Han Rounded CN Medium"', text)) throw new Error('Recording font is not ready');
   }, Object.fromEntries([...manifest.values()].filter(entry => entry.superResolution).map(entry => [entry.url, entry.superResolution.scale])));
-  await page.evaluate(({fps, adaptive}) => window.__OFFLINE_INIT_CANVAS__(fps, adaptive), {fps, adaptive});
+  await page.evaluate(({fps, adaptive, encoding}) => window.__OFFLINE_INIT_CANVAS__(fps, adaptive, encoding), {fps, adaptive, encoding: { encoderBackend, queueDepth }});
   const renderStart = performance.now();
   await page.evaluate(async () => { window.__OFFLINE_CLOCK__.activate(); window.__OFFLINE_START__(); await window.__OFFLINE_AUDIO__.settle(); });
-  const video = path.join(directory, 'video-only.mp4');
-  const timings = { advanceSeconds: 0, directFrameCallSeconds: 0 };
-  let frames = 0, ended = false;
-  for (let frame = 0; frame < Math.ceil(maxSeconds * fps); frame++) {
-    let stageStart = performance.now();
-    const status = await page.evaluate(async time => {
-      await window.__OFFLINE_CLOCK__.advance(time);
-      await document.fonts.ready;
-      return { ended: !!window.__OFFLINE_ENDED__, error: window.__OFFLINE_ERROR__, text: document.querySelector('#player__text_inner_dialog')?.textContent };
-    }, frame * 1000 / fps);
-    timings.advanceSeconds += (performance.now() - stageStart) / 1000;
-    if (status.error) throw new Error(status.error);
+  const timings = { advanceSeconds: 0, directFrameCallSeconds: 0, batchCallSeconds: 0, batchCalls: 0 };
+  const maximumFrames = Math.ceil(maxSeconds * fps);
+  // One virtual second per call bounds progress/error reporting and yields to the browser.
+  const batchSize = Math.max(1, Math.round(fps));
+  let frames = 0, ended = false, nextProgressFrame = 0;
+  while (frames < maximumFrames) {
+    const stageStart = performance.now();
+    const status = await page.evaluate(renderBatch, {
+      firstFrame: frames, count: Math.min(batchSize, maximumFrames - frames), fps,
+    });
+    timings.batchCallSeconds += (performance.now() - stageStart) / 1000;
+    timings.batchCalls++;
+    timings.advanceSeconds += status.timings.advanceSeconds;
+    timings.directFrameCallSeconds += status.timings.directFrameCallSeconds;
     if (errors.length) throw new Error(errors.join('\n'));
-    stageStart = performance.now();
-    await page.evaluate(frame => window.__OFFLINE_CANVAS__.frame(frame), frame);
-    timings.directFrameCallSeconds += (performance.now() - stageStart) / 1000;
-    frames++;
-    if (frame % (fps * 5) === 0) {
+    frames += status.frames;
+    if (frames >= nextProgressFrame) {
       sampleResources();
-      console.log(`Rendered ${(frame / fps).toFixed(1)}s, ${(frames / ((performance.now() - renderStart) / 1000)).toFixed(1)} frames/s`);
+      console.log(`Rendered ${((frames - 1) / fps).toFixed(1)}s, ${(frames / ((performance.now() - renderStart) / 1000)).toFixed(1)} frames/s`);
+      nextProgressFrame = frames + fps * 5;
     }
     if (status.ended) { ended = true; break; }
   }
+  timings.browserBridgeSeconds = Math.max(0, timings.batchCallSeconds - timings.advanceSeconds - timings.directFrameCallSeconds);
   timings.frameGenerationSeconds = (performance.now() - renderStart) / 1000;
   const events = await page.evaluate(() => window.__OFFLINE_AUDIO__.events.map(({ timer, ...event }) => event));
   timings.webcodecs = await page.evaluate(() => window.__OFFLINE_CANVAS__.finish());
   const copyStart = performance.now();
-  const fd = fs.openSync(bitstream, 'r+'), count = Buffer.alloc(4);
-  count.writeUInt32LE(timings.webcodecs.timings.chunks);
-  try { fs.writeSync(fd, count, 0, 4, 24); } finally { fs.closeSync(fd); }
-  execFileSync('ffmpeg', ['-y', '-v', 'error', '-fflags', '+genpts', '-r', String(fps), '-f', 'ivf', '-i', bitstream,
-    '-c:v', 'copy', '-tag:v', 'av01', '-movflags', '+faststart', video], {stdio: 'inherit'});
+  if (svtEncoder) {
+    const finishStart = performance.now();
+    const result = await svtEncoder.finish();
+    timings.svtFlushSeconds = (performance.now() - finishStart) / 1000;
+    if (result.frames !== timings.webcodecs.timings.chunks) throw new Error('SVT frame count mismatch');
+    timings.webcodecs.timings.outputBytes = result.bytes;
+    timings.svtConfig = result.config;
+  } else {
+    const fd = fs.openSync(bitstream, 'r+'), count = Buffer.alloc(4);
+    count.writeUInt32LE(timings.webcodecs.timings.chunks);
+    try { fs.writeSync(fd, count, 0, 4, 24); } finally { fs.closeSync(fd); }
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-fflags', '+genpts', '-r', String(fps), '-f', 'ivf', '-i', bitstream,
+      '-c:v', 'copy', '-tag:v', 'av01', '-movflags', '+faststart', video], {stdio: 'inherit'});
+  }
   if (adaptive) retimeMp4(video, timings.webcodecs.adaptive.spans, fps);
-  timings.videoMuxSeconds = (performance.now() - copyStart) / 1000;
+  timings.videoMuxSeconds = (performance.now() - copyStart) / 1000 - (timings.svtFlushSeconds || 0);
   timings.encodingSeconds = null;
   const renderSeconds = (performance.now() - renderStart) / 1000;
   console.log(`Video pipeline finished: ${renderSeconds.toFixed(3)}s; encoding: overlapping`);
@@ -295,7 +328,7 @@ async function main() {
   if (videoStream.width !== width || videoStream.height !== height || videoStream.codec_name !== 'av1' || Number(videoStream.nb_frames) !== expectedEncodedFrames) throw new Error('Output contract failed');
   timings.validationSeconds = (performance.now() - postStart) / 1000;
   console.log(`Video metadata check finished: ${timings.validationSeconds.toFixed(3)}s`);
-  const report = { adaptive, directCanvas: true, pipelineSeconds: renderSeconds, timings, source, originalIndices: [0, story.content.length - 1], recordSelections: exportConfig.recordSelections, width, height, fps, frames, duration, renderSeconds, speed: duration / renderSeconds, loadSeconds: (renderStart - loadStart) / 1000, encoder: 'webcodecs-av1', resources: { peakRssMiB: Math.max(...resources.map(s => s.rssMiB)), peakCpuPercent: Math.max(...resources.map(s => s.cpuPercent)), samples: resources }, superResolution: !!flags['super-resolution'], ended, output, probe, validation: { fullDecode: false, metadataOnly: true, exactFrameCount: true, exactFrameRate: !adaptive, variableFrameTiming: adaptive, duration: true, noPageScreenshots: true } };
+  const report = { adaptive, directCanvas: true, pipelineSeconds: renderSeconds, timings, source, originalIndices: [0, story.content.length - 1], recordSelections: exportConfig.recordSelections, width, height, fps, frames, duration, renderSeconds, speed: duration / renderSeconds, loadSeconds: (renderStart - loadStart) / 1000, encoder: encoderBackend === 'svt-av1' ? 'svt-av1' : 'webcodecs-av1', queueDepth, resources: { peakRssMiB: Math.max(...resources.map(s => s.rssMiB)), peakCpuPercent: Math.max(...resources.map(s => s.cpuPercent)), samples: resources }, superResolution: !!flags['super-resolution'], ended, output, probe, validation: { fullDecode: false, metadataOnly: true, exactFrameCount: true, exactFrameRate: !adaptive, variableFrameTiming: adaptive, duration: true, noPageScreenshots: true } };
   if (flags.output) {
     const destination=path.resolve(String(flags.output)); fs.mkdirSync(path.dirname(destination),{recursive:true});
     const temporary=`${destination}.tmp-${process.pid}`;fs.copyFileSync(output,temporary);fs.renameSync(temporary,destination);report.publishedOutput=destination;
@@ -303,4 +336,4 @@ async function main() {
   fs.writeFileSync(path.join(directory, 'report.json'), JSON.stringify(report, null, 2)); console.log(JSON.stringify(report, null, 2));
 }
 try { await main(); } catch (error) { console.error(error); process.exitCode = 1; }
-finally { await browser?.close(); await server?.close(); }
+finally { await browser?.close(); svtSockets?.close(); await server?.close(); await svtEncoder?.close(); }

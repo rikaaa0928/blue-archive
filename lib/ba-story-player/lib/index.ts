@@ -566,6 +566,7 @@ export async function init(
       width: props.width,
       resolution: props.renderResolution ?? 1,
       autoDensity: Boolean(props.renderResolution),
+      preserveDrawingBuffer: Boolean(props.preserveDrawingBuffer),
     });
   }
   // TODO debug用 线上环境删掉 而且会导致HMR出问题 慎用

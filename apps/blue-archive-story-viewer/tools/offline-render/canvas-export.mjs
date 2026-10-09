@@ -1,3 +1,4 @@
+import { createEncoderBackpressure } from './encoder-backpressure.mjs';
 import titlePattern from '../../../../lib/ba-story-player/lib/layers/uiLayer/assets/UITex_BGPoliLight_1.svg?url';
 import border0 from '../../../../lib/ba-story-player/lib/layers/textLayer/assets/title_border__upper_left.svg?url';
 import border1 from '../../../../lib/ba-story-player/lib/layers/textLayer/assets/title_border__upper_right.svg?url';
@@ -5,7 +6,11 @@ import border2 from '../../../../lib/ba-story-player/lib/layers/textLayer/assets
 import border3 from '../../../../lib/ba-story-player/lib/layers/textLayer/assets/title_border__lower_left.svg?url';
 // Compose player graphics and DOM overlay layout directly into Canvas2D.
 // DOM provides layout/state only; no screenshots, SVG foreignObject or HTML rasterizer.
-export async function createCanvasExport(player, width, height, fps, adaptive = false) {
+export async function createCanvasExport(player, width, height, fps, adaptive = false, { encoderBackend = 'webcodecs', queueDepth = 12 } = {}) {
+  const app = player.app;
+  if (!app?.renderer || !app.ticker) throw new Error('Pixi application unavailable');
+  // Keep ticker-driven animation updates; export renders each changed scene itself.
+  app.ticker.remove(app.render, app);
   const output = document.createElement('canvas');
   output.width = width; output.height = height;
   const ctx = output.getContext('2d', { alpha: false });
@@ -160,15 +165,16 @@ export async function createCanvasExport(player, width, height, fps, adaptive = 
   }
   const diagnostics={popupImageFrames:0,optionFrames:0,activatedFrames:0,selectedFrames:0,nextIndicatorFrames:0,selectionTransitions:[]};
   let lastSelectionState='';
-  const timings = { renderSeconds: 0, overlaySeconds: 0, videoFrameSeconds: 0, encoderWaitSeconds: 0, encodeSubmitSeconds: 0, flushSeconds: 0, outputBytes: 0, chunks: 0 };
+  const timings = { renderSeconds: 0, overlaySeconds: 0, videoFrameSeconds: 0, encoderWaitSeconds: 0, encodeSubmitSeconds: 0, flushSeconds: 0, outputBytes: 0, chunks: 0, rawCopySeconds: 0, rawTransferSeconds: 0 };
   const config = { width, height, framerate: fps, bitrate: 35000000, latencyMode: 'realtime',
     codec: 'av01.0.13M.08', hardwareAcceleration: 'no-preference' };
-  const support = await VideoEncoder.isConfigSupported(config);
+  const raw = encoderBackend === 'svt-av1';
+  const support = raw ? { supported: true, config: { encoder: 'libsvtav1', preset: 9, crf: 23, width, height, framerate: fps } } : await VideoEncoder.isConfigSupported(config);
   if (!support.supported) throw new Error(`AV1 ${width}×${height} / ${fps}fps WebCodecs configuration unsupported`);
-  let failure, lastTimestamp = -1;
+  let failure, backpressure, lastTimestamp = -1;
   const pending = new Set();
-  const encoder = new VideoEncoder({
-    error(error) { failure = error; },
+  const encoder = raw ? null : new VideoEncoder({
+    error(error) { failure = error; backpressure?.notifyFailure(); },
     output(chunk) {
       if (chunk.timestamp <= lastTimestamp) { failure = new Error('Unexpected reordered video frames'); return; } lastTimestamp=chunk.timestamp;
       const bytes = new Uint8Array(chunk.byteLength); chunk.copyTo(bytes);
@@ -177,7 +183,32 @@ export async function createCanvasExport(player, width, height, fps, adaptive = 
       const work=window.__OFFLINE_VIDEO_CHUNK__(btoa(string), chunk.timestamp); pending.add(work); work.finally(()=>pending.delete(work)).catch(error=>{failure=error;});
     },
   });
-  encoder.configure(config);
+  encoder?.configure(config);
+  backpressure = encoder && createEncoderBackpressure(encoder, pending, () => failure, queueDepth);
+  const rawBuffer = raw ? new Uint8Array(width * height * 4 + 4) : null;
+  let rawSocket, acknowledge;
+  if (raw) {
+    rawSocket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/raw-frames`);
+    await new Promise((resolve, reject) => {
+      rawSocket.onopen = resolve;
+      rawSocket.onerror = () => reject(new Error('SVT frame transport failed to connect'));
+    });
+    const transportFailed = () => { failure = new Error('SVT frame transport closed'); acknowledge?.reject(failure); };
+    rawSocket.onerror = transportFailed;
+    rawSocket.onclose = transportFailed;
+    rawSocket.onmessage = event => {
+      const result = JSON.parse(event.data);
+      if (result.error) acknowledge?.reject(new Error(result.error));
+      else if (result.index !== timings.chunks) acknowledge?.reject(new Error('Unexpected raw frame acknowledgement'));
+      else acknowledge?.resolve();
+      acknowledge = undefined;
+    };
+  }
+  async function waitForEncoder() {
+    const start = window.__OFFLINE_WALL_NOW__();
+    await backpressure?.wait();
+    timings.encoderWaitSeconds += (window.__OFFLINE_WALL_NOW__() - start) / 1000;
+  }
   async function paintPopup() {
     const root = document.querySelector('.image-video-container');
     if (!root || !opacity(root)) return;
@@ -222,9 +253,8 @@ export async function createCanvasExport(player, width, height, fps, adaptive = 
     canvas: output, config: support.config,
     async frame(index) {
       if(failure)throw failure;
-      let start=window.__OFFLINE_WALL_NOW__();
-      while(!adaptive && (encoder.encodeQueueSize>4||pending.size>4)){await new Promise(resolve=>window.__OFFLINE_NATIVE_TIMEOUT__(resolve,1));if(failure)throw failure;}
-      timings.encoderWaitSeconds+=(window.__OFFLINE_WALL_NOW__()-start)/1000;
+      let start;
+      if(!adaptive)await waitForEncoder();
       let unchanged=false;
       if(adaptive) {
         const classifyStart=window.__OFFLINE_WALL_NOW__(),key=staticFrameKey();
@@ -233,7 +263,7 @@ export async function createCanvasExport(player, width, height, fps, adaptive = 
         classificationSeconds+=(window.__OFFLINE_WALL_NOW__()-classifyStart)/1000;
         if(unchanged){spans[spans.length-1]++;reusedFrames++;}else spans.push(1);
       }
-      if(!unchanged)await render();start=window.__OFFLINE_WALL_NOW__();
+      if(!unchanged)await render();
       const options=[...document.querySelectorAll('.ba-selector-list')];
       const selectionState=options.map(element=>element.className).join('|');
       const selectionChanged=selectionState!==lastSelectionState;
@@ -243,12 +273,27 @@ export async function createCanvasExport(player, width, height, fps, adaptive = 
       if(options.some(element=>element.classList.contains('selected')))diagnostics.selectedFrames++;
       if(document.querySelector('.next-image-btn'))diagnostics.nextIndicatorFrames++;
       if (!unchanged) {
-      while(encoder.encodeQueueSize>4||pending.size>4){await new Promise(resolve=>window.__OFFLINE_NATIVE_TIMEOUT__(resolve,1));if(failure)throw failure;}
+      await waitForEncoder();
+      start=window.__OFFLINE_WALL_NOW__();
       const frame=new VideoFrame(output,{timestamp:Math.round((adaptive ? spans.length-1 : index)*1e6/fps),duration:Math.round((index+1)*1e6/fps)-Math.round(index*1e6/fps)});
       timings.videoFrameSeconds+=(window.__OFFLINE_WALL_NOW__()-start)/1000;start=window.__OFFLINE_WALL_NOW__();
-      encoder.encode(frame,{keyFrame:index%(fps*2)===0});frame.close();timings.encodeSubmitSeconds+=(window.__OFFLINE_WALL_NOW__()-start)/1000;
+      if (raw) {
+        try {
+          await frame.copyTo(rawBuffer.subarray(4), { format: 'RGBA' });
+          timings.rawCopySeconds += (window.__OFFLINE_WALL_NOW__()-start)/1000;
+          start=window.__OFFLINE_WALL_NOW__();
+          new DataView(rawBuffer.buffer).setUint32(0, timings.chunks, true);
+          await new Promise((resolve, reject) => { acknowledge = { resolve, reject }; rawSocket.send(rawBuffer); });
+          timings.rawTransferSeconds += (window.__OFFLINE_WALL_NOW__()-start)/1000;
+          timings.chunks++;
+        } finally { frame.close(); }
+      } else {
+        try { encoder.encode(frame,{keyFrame:index%(fps*2)===0}); }
+        finally { frame.close(); }
+        timings.encodeSubmitSeconds+=(window.__OFFLINE_WALL_NOW__()-start)/1000;
+      }
       }
     },
-    async finish() {const start=window.__OFFLINE_WALL_NOW__();await encoder.flush();await Promise.all([...pending]);timings.flushSeconds=(window.__OFFLINE_WALL_NOW__()-start)/1000;if(failure)throw failure;encoder.close();return {timings,diagnostics,config:support.config,adaptive:adaptive?{spans,classificationSeconds,reusedFrames,dynamicReasons,encodedFrames:spans.length}:undefined};},
+    async finish() {const start=window.__OFFLINE_WALL_NOW__();await encoder?.flush();await Promise.all([...pending]);timings.flushSeconds=(window.__OFFLINE_WALL_NOW__()-start)/1000;if(failure)throw failure;encoder?.close();if(rawSocket){rawSocket.onclose=null;rawSocket.close();}return {timings,diagnostics,config:support.config,adaptive:adaptive?{spans,classificationSeconds,reusedFrames,dynamicReasons,encodedFrames:spans.length}:undefined};},
   };
 }
