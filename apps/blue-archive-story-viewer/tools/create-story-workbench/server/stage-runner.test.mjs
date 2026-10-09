@@ -18,3 +18,13 @@ test("excludes preserved viewer voice and reviewed no-voice lines from TTS", () 
   };
   assert.deepEqual(productionTtsIndices(production, story), [1]);
 });
+
+test('canvas recording is opt-in and unknown recording modes fail before execution', async () => {
+  const { recordingModeArguments } = await import('./stage-runner.mjs');
+  assert.deepEqual(recordingModeArguments({}), []);
+  assert.deepEqual(recordingModeArguments({recordingMode:'realtime'}), []);
+  assert.deepEqual(recordingModeArguments({recordingMode:'canvas'}), ['--recording-mode=canvas','--adaptive-frames=true']);
+  assert.deepEqual(recordingModeArguments({recordingMode:'canvas',adaptiveFrames:false}), ['--recording-mode=canvas','--adaptive-frames=false']);
+  assert.throws(()=>recordingModeArguments({recordingMode:'canvas',adaptiveFrames:'false'}), /must be boolean/);
+  assert.throws(()=>recordingModeArguments({recordingMode:'other'}), /Unsupported recording mode/);
+});

@@ -12,9 +12,11 @@ HEADLESS="true"
 SUBTITLE_LANGUAGE="cn"
 CLEAR_BROWSER_CACHE="false"
 STORY_FILE=""
+RECORDING_MODE="realtime"
+ADAPTIVE_FRAMES="false"
 
 usage() {
-  echo "Usage: ./run-record.sh [story-path] [--story-file=/path/to/story.json] [--headless|--no-headless] [--clear-browser-cache] [--subtitle=all|cn|en]"
+  echo "Usage: ./run-record.sh [story-path] [--story-file=/path/to/story.json] [--recording-mode=realtime|canvas] [--adaptive-frames=true|false] [--headless|--no-headless] [--clear-browser-cache] [--subtitle=all|cn|en]"
   echo "Example: ./run-record.sh groupStory/1102 --no-headless"
   echo "Example: ./run-record.sh eventStory/10014005"
   echo "Example: ./run-record.sh eventStory/10014005 --subtitle=en"
@@ -31,6 +33,16 @@ for arg in "$@"; do
       ;;
     --clear-browser-cache)
       CLEAR_BROWSER_CACHE="true"
+      ;;
+    --adaptive-frames=true|--adaptive-frames=false)
+      ADAPTIVE_FRAMES="${arg#*=}"
+      ;;
+    --recording-mode=realtime|--recording-mode=canvas)
+      RECORDING_MODE="${arg#*=}"
+      ;;
+    --recording-mode=*)
+      echo "Unsupported recording mode: ${arg#*=}" >&2
+      exit 1
       ;;
     --story-file=*)
       STORY_FILE="${arg#*=}"
@@ -122,6 +134,34 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+# Canvas export owns its own server and publishes the same final MP4 path only
+# after validation. It does not need the real-time capture/trim pipeline below.
+if [ "$RECORDING_MODE" = "canvas" ]; then
+  cd "$PROJECT_DIR"
+  export REAL_ESRGAN_BIN="${REAL_ESRGAN_BIN:-$PROJECT_DIR/.local-files/offline-render/tools/realesrgan-ncnn-vulkan}"
+  if [ "$SUBTITLE_LANGUAGE" = "all" ]; then
+    CANVAS_LANGUAGES=("cn" "en")
+  else
+    CANVAS_LANGUAGES=("$SUBTITLE_LANGUAGE")
+  fi
+  for language in "${CANVAS_LANGUAGES[@]}"; do
+    CANVAS_PATHS=$(node --input-type=module - "$STORY_PATH" "$language" "$STORY_FILE" <<'JS'
+import { resolveRecordOutputPath } from './scripts/record-story/record-output-path.mjs';
+const resolved=resolveRecordOutputPath(process.argv[2],{subtitleLanguage:process.argv[3],storyFile:process.argv[4]});
+console.log(resolved.storyFile);console.log(resolved.relativeBasePath);
+JS
+)
+    CANVAS_SOURCE=$(echo "$CANVAS_PATHS" | head -n 1)
+    CANVAS_BASE=$(echo "$CANVAS_PATHS" | tail -n 1)
+    CANVAS_ARGS=("--super-resolution" "--story-path=$STORY_PATH" "--story-file=$CANVAS_SOURCE" "--subtitle=$language" "--output=$PROJECT_DIR/scripts/record-story/videos/$CANVAS_BASE.mp4" "--label=workbench-${STORY_PATH//\//-}-$language-$(date +%s)-$$")
+    if [ "$ADAPTIVE_FRAMES" = "true" ]; then CANVAS_ARGS+=("--adaptive-frames"); fi
+    if [ "$HEADLESS" = "false" ]; then CANVAS_ARGS+=("--no-headless"); fi
+    node "$PROJECT_DIR/tools/offline-render/render-story.mjs" "${CANVAS_ARGS[@]}"
+  done
+  echo "Canvas recording done!"
+  exit 0
+fi
 
 # Check if port 5173 is accessible at 127.0.0.1
 if curl -s http://127.0.0.1:5173 > /dev/null; then

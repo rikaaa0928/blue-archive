@@ -8,6 +8,7 @@ import {
   storyHandler,
 } from "@/index";
 import { isMobile } from "pixi.js";
+import { staticSceneKey } from "./staticScene";
 import {
   computed,
   onActivated,
@@ -46,6 +47,8 @@ export type PlayerProps = {
   storySummary: StorySummary;
   startFullScreen?: boolean;
   recordMode?: boolean;
+  /** Backing pixel density for offline export; logical stage coordinates stay unchanged. */
+  renderResolution?: number;
   /** Temporarily mute this player without changing persisted volume settings. */
   muted?: boolean;
   /** Initialize all layers and audio, but wait for startDeferredPlayback(). */
@@ -381,6 +384,11 @@ defineExpose({
   hotReplaceStoryUnit,
   resetLive2d,
   app: toRef(() => usePlayerStore().app),
+  staticSceneStatus: () => {
+    let reason = "";
+    const key = staticSceneKey(usePlayerStore().app.stage, value => { reason = value; });
+    return { key, reason };
+  },
 });
 
 /**

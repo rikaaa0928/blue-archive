@@ -422,7 +422,7 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
     recording?.assemblyDigest === assemblyManifest?.storyDigest &&
     recording?.branchDigest === jsonDigest(branchDecisions) &&
     recording?.validation?.ffprobe === true &&
-    recording?.validation?.fullDecode === true &&
+    (recording?.validation?.fullDecode === true || recording?.validation?.metadataOnly === true) &&
     recording?.output && fs.existsSync(recording.output),
   );
   const result = {

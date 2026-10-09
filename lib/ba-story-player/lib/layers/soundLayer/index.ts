@@ -4,6 +4,7 @@ import { Howl, Howler } from "howler";
 import { watch } from "vue";
 import { useUiState } from "@/stores/state";
 import { PlayAudio } from "@/types/events";
+import { initOfflineSound } from "./offline";
 import { BGMExcelTableItem } from "@/types/excels";
 
 const audioMap = new Map<string, Howl>();
@@ -137,6 +138,7 @@ function soundUnload() {
  * 初始化声音层, 订阅player的剧情信息.
  */
 export function soundInit() {
+  if (initOfflineSound()) return;
   let bgm: Howl | undefined = undefined;
   let sfx: Howl | undefined = undefined;
   let voice: Howl | undefined = undefined;
@@ -262,8 +264,17 @@ export function soundInit() {
           }
         });
     }
+    if (playAudioInfo.fadeSfxSeconds !== undefined && sfx) {
+      const currentSfx = sfx;
+      if (playAudioInfo.fadeSfxSeconds === 0) currentSfx.stop();
+      else {
+        currentSfx.once("fade", () => currentSfx.stop());
+        currentSfx.fade(currentSfx.volume(), 0, playAudioInfo.fadeSfxSeconds * 1000);
+      }
+    }
     if (playAudioInfo.soundUrl) {
       if (sfx) {
+        sfx.off("fade");
         sfx.stop();
       }
       sfx = getAudio(playAudioInfo.soundUrl);

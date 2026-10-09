@@ -397,6 +397,14 @@ test("requires a current validated recording before final preview approval", () 
     }, null, 2)}\n`);
     assert.equal(getProduction(workspace.id).recording.current, true);
     assert.equal(completeProductionPreview(workspace.id).preview.complete, true);
+    const recordingPath = path.join(productionRoot, "recording.json");
+    const metadataRecording = JSON.parse(fs.readFileSync(recordingPath, "utf8"));
+    metadataRecording.validation = { ffprobe: true, fullDecode: false, metadataOnly: true };
+    fs.writeFileSync(recordingPath, JSON.stringify(metadataRecording));
+    assert.equal(getProduction(workspace.id).recording.current, true);
+    metadataRecording.validation.ffprobe = false;
+    fs.writeFileSync(recordingPath, JSON.stringify(metadataRecording));
+    assert.equal(getProduction(workspace.id).recording.current, false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

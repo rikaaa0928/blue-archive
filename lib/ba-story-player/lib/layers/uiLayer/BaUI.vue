@@ -179,7 +179,10 @@ let handleBtnMouseUp = function (ev: Event) {
 // baui em value, 根据height width计算
 const bauiem = computed(() => {
   // 1000 / 16 == 62.5, 562.5 / 16 == 35.15625  开发时基准宽高
-  let minVal = Math.min(props.width / 62.5, props.height / 35.15625, 20);
+  // Recording's reference viewport is 1800 × 1012.5. Scale the UI cap with
+  // export resolution instead of keeping choice text at 30px even in 4K.
+  const cap = props.recordMode ? 20 * Math.max(1, props.height / 1012.5) : 20;
+  let minVal = Math.min(props.width / 62.5, props.height / 35.15625, cap);
   let newVal = Math.round(minVal);
   return newVal;
 });

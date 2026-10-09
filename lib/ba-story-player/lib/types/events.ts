@@ -276,6 +276,8 @@ export interface PlayAudio {
     bgmArgs: BGMExcelTableItem;
   };
   soundUrl?: string;
+  /** Fade the current sound effect to silence, in seconds. */
+  fadeSfxSeconds?: number;
   voiceJPUrl?: string;
 }
 

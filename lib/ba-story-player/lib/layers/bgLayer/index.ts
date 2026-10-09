@@ -120,7 +120,13 @@ export function calcBackgroundImageSize(background: Sprite, app: Application) {
   const viewportHeight = app.screen.height;
   const rawWidth = background.width / background.scale.x;
   const rawHeight = background.height / background.scale.y;
-  const padding = (rawWidth / StandardWith) * StandardWithPadding;
+  // The offline exporter can substitute denser textures at the same URL.
+  // Padding must use the original pixel width to preserve the composition.
+  const resource = background.texture.baseTexture.resource as unknown as { url?: string; source?: { src?: string } };
+  const sourceUrl = resource?.url || resource?.source?.src || "";
+  const pixelScales = (globalThis as typeof globalThis & { __OFFLINE_ASSET_SCALES__?: Record<string, number> }).__OFFLINE_ASSET_SCALES__;
+  const sourceScale = pixelScales?.[sourceUrl] || 1;
+  const padding = (rawWidth / sourceScale / StandardWith) * StandardWithPadding;
   const finalWidth = viewportWidth + padding * 2;
   const scale = finalWidth / rawWidth;
   const finalHeight = rawHeight * scale;

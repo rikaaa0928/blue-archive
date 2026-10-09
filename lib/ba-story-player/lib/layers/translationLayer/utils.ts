@@ -6,6 +6,7 @@ import {
 } from "@/utils";
 import { resolveLocalL2dSpineFallback } from "./localL2dResources";
 import xxhash from "xxhashjs";
+import { parseSoundCommand } from "./soundCommand";
 import {
   Character,
   Speaker,
@@ -309,9 +310,8 @@ export function getL2DUrlAndName(BGFileName: string) {
 }
 
 export function getSoundUrl(Sound: string) {
-  if (Sound) {
-    return getResourcesUrl("sound", Sound);
-  }
+  const { name } = parseSoundCommand(Sound);
+  if (name) return getResourcesUrl("sound", name);
 }
 
 /**
@@ -457,6 +457,7 @@ const IterateStoryUnitFun: IterateStoryUnit = {
       stopBgm,
       bgm: stopBgm ? undefined : cur?.bgm ?? prv?.bgm,
       soundUrl: cur?.soundUrl ?? "",
+      fadeSfxSeconds: cur?.fadeSfxSeconds,
       voiceJPUrl: cur?.voiceJPUrl ?? "",
     };
   },

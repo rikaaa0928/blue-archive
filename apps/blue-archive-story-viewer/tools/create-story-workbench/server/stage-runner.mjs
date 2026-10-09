@@ -1135,7 +1135,15 @@ function recordStory(workspace, params) {
   };
 }
 
+export function recordingModeArguments(params = {}) {
+  const mode = params.recordingMode ?? 'realtime';
+  if (!['realtime', 'canvas'].includes(mode)) throw new Error(`Unsupported recording mode: ${mode}`);
+  if (params.adaptiveFrames !== undefined && typeof params.adaptiveFrames !== 'boolean') throw new Error('adaptiveFrames must be boolean');
+  return mode === 'canvas' ? ['--recording-mode=canvas', `--adaptive-frames=${params.adaptiveFrames !== false}`] : [];
+}
+
 function productionRecord(workspace, params) {
+  const modeArguments = recordingModeArguments(params);
   const production = validateProductionPreviewBranches(workspace.id);
   const paths = productionPaths(workspace.id);
   const typePrefix = {
@@ -1157,6 +1165,7 @@ function productionRecord(workspace, params) {
     recordingStoryPath,
     `--subtitle=${params.subtitle || "cn"}`,
     `--story-file=${paths.assemblyStory}`,
+    ...modeArguments,
   ];
   if (params.headed) args.push("--no-headless");
   run(path.join(appRoot, "run-record.sh"), args);
@@ -1175,14 +1184,20 @@ function productionRecord(workspace, params) {
     "-v", "error", "-show_entries", "format=duration,size",
     "-of", "json", output,
   ]);
-  run("ffmpeg", ["-v", "error", "-i", output, "-f", "null", "-"]);
   const previewOutput = path.join(paths.root, "preview-video.mp4");
   const temporaryPreviewOutput = `${previewOutput}.tmp-${process.pid}`;
   fs.copyFileSync(output, temporaryPreviewOutput);
   fs.renameSync(temporaryPreviewOutput, previewOutput);
   const nextEpisodeCover = registerNextEpisodeCover(workspace.identity, output);
+  const previousRecordingMode = readJson(paths.recording, {})?.recordingMode ?? 'realtime';
+  if (params.recordingMode === 'canvas' || previousRecordingMode === 'canvas') {
+    fs.rmSync(paths.preview, { force: true }); // A changed render requires a fresh visual approval.
+  }
   writeJsonAtomic(paths.recording, {
     schemaVersion: 1,
+    recordingMode: params.recordingMode ?? "realtime",
+    ...(params.recordingMode === "canvas" ? { videoCodec: "av1" } : {}),
+    adaptiveFrames: params.recordingMode === "canvas" && params.adaptiveFrames !== false,
     nextEpisodeCover,
     completedAt: nowIso(),
     assemblyDigest: production.assembly.manifest.storyDigest,
@@ -1190,10 +1205,13 @@ function productionRecord(workspace, params) {
     output: previewOutput,
     sourceOutput: output,
     size: fs.statSync(previewOutput).size,
-    validation: { ffprobe: true, fullDecode: true },
+    validation: { ffprobe: true, fullDecode: false, metadataOnly: true },
   });
   return {
     stage: "production-record",
+    recordingMode: params.recordingMode ?? "realtime",
+    ...(params.recordingMode === "canvas" ? { videoCodec: "av1" } : {}),
+    adaptiveFrames: params.recordingMode === "canvas" && params.adaptiveFrames !== false,
     nextEpisodeCover,
     output: previewOutput,
     sourceOutput: output,

@@ -1,3 +1,4 @@
+import { parseSoundCommand } from "./soundCommand";
 import { usePlayerStore } from "@/stores";
 import { deepCopyObject, getEffectArray, getResourcesUrl } from "@/utils";
 import { l2dConfig } from "../l2dLayer/l2dConfig";
@@ -405,6 +406,7 @@ export function translate(rawStory: TranslatedStoryUnit): StoryUnit[] {
     unit.audio = {
       bgm: utils.getBgm(rawStoryUnit.BGMId),
       soundUrl: utils.getSoundUrl(rawStoryUnit.Sound),
+      fadeSfxSeconds: parseSoundCommand(rawStoryUnit.Sound).fadeSeconds,
       voiceJPUrl: utils.getVoiceJPUrl(rawStoryUnit.VoiceJp),
     };
     unit.transition = playerStore.TransitionExcelTable.get(

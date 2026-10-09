@@ -119,6 +119,8 @@ export type PlayOptions = {
 };
 export type PlayerConfigs = PlayerProps & { height: number };
 export type PlayerProps = {
+  /** Backing pixel density for offline export. */
+  renderResolution?: number;
   story: TranslatedStoryUnit;
   dataUrl: string;
   localResourceUrl?: string;

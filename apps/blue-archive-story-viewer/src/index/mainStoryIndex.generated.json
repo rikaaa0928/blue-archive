@@ -121,7 +121,23 @@
         "abstract": {
           "TextJp": ""
         },
-        "previous": 11050
+        "previous": 11050,
+        "next": 11070
+      },
+      {
+        "title": {
+          "TextJp": "新たなる脅威？",
+          "TextCn": "新的危险？",
+          "TextTw": "新的危險？",
+          "TextKr": "새로운 위험?",
+          "TextEn": "A New Threat?",
+          "TextTh": "ภัยอันตรายครั้งใหม่?"
+        },
+        "story_id": 11070,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11060
       }
     ]
   },
