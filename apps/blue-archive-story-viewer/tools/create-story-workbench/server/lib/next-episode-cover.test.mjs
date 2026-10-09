@@ -20,6 +20,8 @@ test("uses series order rather than arithmetic, and does not wrap at the end", (
 
 test("downloads original artwork and registers it as an unselected next-chapter candidate", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "next-episode-"));
+  const oldRoots = process.env.BA_PATH_ROOTS;
+  process.env.BA_PATH_ROOTS = JSON.stringify({ ...JSON.parse(oldRoots || "{}"), testInputs: root });
   try {
     const metadataPath = path.join(root, "record.next-episode.json");
     const bytes = Buffer.from("artwork");
@@ -44,7 +46,10 @@ test("downloads original artwork and registers it as an unselected next-chapter 
     assert.equal(fs.readdirSync(coverRoot).filter(name => name.endsWith(".jpg")).length, 1);
     assert.equal(registerNextEpisodeCover({ type: "main", storyId: "31100" }, path.join(root, "record.mp4"), options), null);
     assert.equal(registerNextEpisodeCover({ type: "main", storyId: "31090" }, path.join(root, "missing.mp4"), options), null);
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  } finally {
+    if (oldRoots === undefined) delete process.env.BA_PATH_ROOTS; else process.env.BA_PATH_ROOTS = oldRoots;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("skips previews without artwork and rejects failed downloads without publishing metadata", async () => {

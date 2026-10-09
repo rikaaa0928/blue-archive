@@ -105,6 +105,9 @@ test("uses a cheaper draft before the requested final resolution", () => {
 test("runs planning, image generation, and QA with an injected Gemini client", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "story-cover-test-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const oldRoots = process.env.BA_PATH_ROOTS;
+  process.env.BA_PATH_ROOTS = JSON.stringify({ ...JSON.parse(oldRoots || "{}"), testInputs: root });
+  t.after(() => { if (oldRoots === undefined) delete process.env.BA_PATH_ROOTS; else process.env.BA_PATH_ROOTS = oldRoots; });
   const storyPath = path.join(root, "10002005.json");
   fs.writeFileSync(storyPath, JSON.stringify({ GroupId: 10002005, content: [{
     GroupId: 10002005, ScriptKr: "3;히후미;00;바다예요!", TextJp: "海ですよ！",
@@ -157,6 +160,9 @@ test("runs planning, image generation, and QA with an injected Gemini client", a
 test("retries when the image model returns no image", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "story-cover-retry-test-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const oldRoots = process.env.BA_PATH_ROOTS;
+  process.env.BA_PATH_ROOTS = JSON.stringify({ ...JSON.parse(oldRoots || "{}"), testInputs: root });
+  t.after(() => { if (oldRoots === undefined) delete process.env.BA_PATH_ROOTS; else process.env.BA_PATH_ROOTS = oldRoots; });
   const storyPath = path.join(root, "10002010.json");
   fs.writeFileSync(storyPath, JSON.stringify({ GroupId: 10002010, content: [{
     GroupId: 10002010, ScriptKr: "3;히후미;00;괜찮아요!", TextJp: "大丈夫です！",

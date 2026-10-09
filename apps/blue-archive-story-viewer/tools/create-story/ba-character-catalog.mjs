@@ -1,3 +1,4 @@
+import { configuredPath, scenarioSchemaPath } from "./local-paths.mjs";
 import fs from "fs";
 import path from "path";
 import url from "url";
@@ -13,14 +14,13 @@ loadEnvFile(path.join(appRoot, ".env"));
 loadEnvFile(path.join(repoRoot, ".env"));
 
 const defaultScenarioSchemaPath =
-  process.env.BA_SCENARIO_SCHEMA_PATH ||
-  "/Volumes/storage/ba-asset-data-global/extracted/Table/ExcelDB/ScenarioScriptDBSchema.json";
+  scenarioSchemaPath();
 const defaultCharacterTablePath =
-  process.env.BA_CHARACTER_NAME_SCHEMA_PATH ||
+  configuredPath(process.env.BA_CHARACTER_NAME_SCHEMA_PATH,
   path.join(
     path.dirname(defaultScenarioSchemaPath),
     "ScenarioCharacterNameDBSchema.json",
-  );
+  ));
 const playerDataBaseUrl =
   process.env.BA_PLAYER_DATA_URL ||
   "https://yuuka.cdn.diyigemt.com/image/ba-all-data";
@@ -29,7 +29,7 @@ const playerCharacterTableUrl =
   `${playerDataBaseUrl.replace(/\/+$/u, "")}` +
     "/data/ScenarioCharacterNameExcelTable.json";
 const playerCharacterTableOverridePath =
-  process.env.BA_PLAYER_CHARACTER_NAME_TABLE_PATH || "";
+  process.env.BA_PLAYER_CHARACTER_NAME_TABLE_PATH ? configuredPath(process.env.BA_PLAYER_CHARACTER_NAME_TABLE_PATH) : "";
 const playerCharacterTableCachePath = path.join(
   appRoot,
   ".local-files",

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { serializeLocalJson } from "../../tools/create-story/local-paths.mjs";
 
 // Save the original artwork, without the next-episode title overlay.
 export async function downloadNextEpisodePreview(request, preview, metadataPath) {
@@ -16,7 +17,7 @@ export async function downloadNextEpisodePreview(request, preview, metadataPath)
   fs.writeFileSync(`${output}.tmp`, body);
   fs.renameSync(`${output}.tmp`, output);
   const metadata = { ...preview, output, downloadedAt: new Date().toISOString() };
-  fs.writeFileSync(`${metadataPath}.tmp`, JSON.stringify(metadata, null, 2));
+  fs.writeFileSync(`${metadataPath}.tmp`, serializeLocalJson(metadata));
   fs.renameSync(`${metadataPath}.tmp`, metadataPath);
   return metadata;
 }

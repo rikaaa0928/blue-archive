@@ -1,3 +1,4 @@
+import { assetDataDirectory, scenarioSchemaPath } from "./local-paths.mjs";
 import { spawnSync } from "child_process";
 import fs from "fs";
 import path from "path";
@@ -11,11 +12,8 @@ loadEnvFile(path.join(appRoot, ".env"));
 loadEnvFile(path.join(repoRoot, ".env"));
 
 const defaultSchemaPath =
-  process.env.BA_SCENARIO_SCHEMA_PATH ||
-  "/Volumes/storage/ba-asset-data-global/extracted/Table/ExcelDB/ScenarioScriptDBSchema.json";
-const defaultDataDir =
-  process.env.BA_ASSET_DATA_DIR ||
-  path.resolve(path.dirname(defaultSchemaPath), "..", "..", "..");
+  scenarioSchemaPath();
+const defaultDataDir = assetDataDirectory();
 const defaultImage =
   process.env.BA_ASSET_DOWNLOADER_IMAGE ||
   "ba-asset-downloader:v2.3.0";

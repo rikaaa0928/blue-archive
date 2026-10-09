@@ -14,6 +14,47 @@ Gemini 封面工具的创意规则、操作和产物说明见
 
 `.local-files/` 已被 Git 忽略，用于下载缓存、制作记录和本地产物，不用于保存密钥。
 
+### 换机器与路径配置
+
+制作记录中的项目文件路径以应用目录为基准保存为相对路径；JSON 的 `__localPaths`
+记录哪些字段是文件路径及其基准目录。工具通过 `local-paths.mjs` 读取后解析为当前机器路径，
+不会把剧情标识（例如 `main/31170.json`）、HTTP URL 或任务 ID 当成文件路径修改。
+旧记录中包含 `apps/blue-archive-story-viewer/` 的绝对路径也可以直接读取，下次保存时转为相对路径。
+
+原始表默认放在 `.local-files/ba-asset-data/extracted/Table/ExcelDB/`。
+`BA_ASSET_DATA_DIR` 可覆盖数据根目录；`BA_SCENARIO_SCHEMA_PATH` 可指定剧情表，其他表默认位于
+同一目录。`BA_CHARACTER_NAME_SCHEMA_PATH`、`BA_PLAYER_CHARACTER_NAME_TABLE_PATH`、
+`BA_CHARACTER_RESOURCE_ROOT`、`BA_LOCAL_FILE_ROOT`、`BA_SCENARIO_MODE_SCHEMA_PATH` 也支持配置。
+这些配置以及 `CHROME_PATH`、`REAL_ESRGAN_BIN`、`REAL_ESRGAN_MODELS` 的相对路径都以应用目录为基准，
+与启动命令的工作目录无关。外部程序按目标机器的操作系统安装。
+
+项目外需要保留的文件目录用 `BA_PATH_ROOTS` 配置，例如：
+
+```dotenv
+BA_PATH_ROOTS={"manualAudio":"/mnt/audio"}
+```
+
+记录只保存目录名称和目录内的相对路径；另一台机器为同一个名称配置自己的目录。
+历史目录已搬迁时，可临时配置 `BA_PATH_ALIASES` 的旧目录到新目录映射，例如：
+
+```dotenv
+BA_PATH_ALIASES={"/old/downloader/output":".local-files/ba-characters"}
+```
+
+批量转换已有制作记录（停止正在写入这些记录的任务后执行）：
+
+```bash
+node tools/create-story/migrate-local-paths.mjs          # 仅检查
+node tools/create-story/migrate-local-paths.mjs --write  # 转换并备份到 .local-files/tmp/
+```
+
+转换覆盖 `tts/`、`covers/`、`create-story/`、`cn-proofread-cache/`，不修改音频、图片、视频、
+任务 ID、指纹或人工选择。旧中文审核报告、临时目录和离线渲染任务产物不参与转换。
+
+迁移制作资源时保留上述目录以及 `ba-characters/`、`ba-l10n/`、`player-data/`、
+`offline-render/asset-cache/`。排除视频文件、离线渲染任务目录、构建目录、浏览器缓存和日志。
+代码只在一台机器修改并提交，另一台通过 Git 同步；`.env` 按目标机器配置，不复制本机代理地址。
+
 | 目录 | 用途 | 清理边界 |
 | --- | --- | --- |
 | `ba-characters/` | 角色日语语音、台词和图片原始资源 | 可重新下载但体积大，不建议删除 |

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { parseLocalJson, serializeLocalJson } from "./local-paths.mjs";
 
 import fs from "node:fs";
 import path from "node:path";
@@ -99,13 +100,13 @@ export function parseSeriesCoverArguments(argv) {
 }
 
 function readJson(filePath) {
-  return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  return parseLocalJson(fs.readFileSync(filePath, "utf8"));
 }
 
 function writeJsonAtomic(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(temporaryPath, `${JSON.stringify(value, null, 2)}\n`);
+  fs.writeFileSync(temporaryPath, `${serializeLocalJson(value)}\n`);
   fs.renameSync(temporaryPath, filePath);
 }
 

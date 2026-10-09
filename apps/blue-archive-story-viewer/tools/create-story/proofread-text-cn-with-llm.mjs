@@ -1,3 +1,4 @@
+import { parseLocalJson, serializeLocalJson } from "./local-paths.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -494,7 +495,7 @@ function safePathPart(value) {
 
 function readCachedItems(cachePath, batch) {
   if (!fs.existsSync(cachePath)) return undefined;
-  const parsed = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+  const parsed = parseLocalJson(fs.readFileSync(cachePath, "utf8"));
   return validateProofreadBatch(parsed, batch);
 }
 
@@ -502,7 +503,7 @@ function writeJsonAtomic(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.tmp`;
   try {
-    fs.writeFileSync(temporaryPath, `${JSON.stringify(value, null, 2)}\n`);
+    fs.writeFileSync(temporaryPath, `${serializeLocalJson(value)}\n`);
     fs.renameSync(temporaryPath, filePath);
   } finally {
     fs.rmSync(temporaryPath, { force: true });

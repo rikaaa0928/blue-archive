@@ -1,3 +1,4 @@
+import { configuredPath, parseLocalJson, serializeLocalJson } from "./local-paths.mjs";
 import childProcess from "child_process";
 import crypto from "crypto";
 import fs from "fs";
@@ -139,9 +140,9 @@ function parseArgs(argv) {
     manifest: "",
     collectiveConfig: "",
     characterRoot:
-      process.env.BA_CHARACTER_RESOURCE_ROOT || defaultCharacterRoot,
+      configuredPath(process.env.BA_CHARACTER_RESOURCE_ROOT, defaultCharacterRoot),
     localFileRoot:
-      process.env.BA_LOCAL_FILE_ROOT || path.resolve(appRoot, ".local-files"),
+      configuredPath(process.env.BA_LOCAL_FILE_ROOT, ".local-files"),
     speakerMap: "",
     referenceSelection: "",
     stage: "prepare",
@@ -411,7 +412,7 @@ function loadCollectiveVoiceConfig(storyPath, story, args) {
     );
   }
 
-  const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  const config = parseLocalJson(fs.readFileSync(configPath, "utf8"));
   if (config.schemaVersion !== 2) {
     throw new Error(
       `Unsupported voice review schemaVersion in ${configPath}: ` +
@@ -582,7 +583,7 @@ function resolveManifestPath(args, storyId) {
 
 async function loadSpeakerMap(args, story, collectiveConfig) {
   const configured = args.speakerMap
-    ? JSON.parse(fs.readFileSync(path.resolve(args.speakerMap), "utf8"))
+    ? parseLocalJson(fs.readFileSync(path.resolve(args.speakerMap), "utf8"))
     : {};
   const overrides = configured;
   const references = [];
@@ -720,12 +721,12 @@ function loadManifest(manifestPath) {
       tasks: {},
     };
   }
-  return JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  return parseLocalJson(fs.readFileSync(manifestPath, "utf8"));
 }
 
 function saveManifest(manifestPath, manifest) {
   fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  fs.writeFileSync(manifestPath, `${serializeLocalJson(manifest)}\n`);
 }
 
 function buildManifestBase(args, storyPath, storyId, voiceLines) {
@@ -840,7 +841,7 @@ function scoreReferenceCandidate(baseName, duration, text) {
 
 function manualReferenceSelection(args, speaker) {
   if (args.referenceSelection) {
-    args.referenceSelections ||= JSON.parse(
+    args.referenceSelections ||= parseLocalJson(
       fs.readFileSync(path.resolve(args.referenceSelection), "utf8"),
     );
     const selectedNames = args.referenceSelections[speaker];
@@ -962,7 +963,7 @@ function prepareReferenceAudio({ args, speaker, characterName, manifest }) {
     fs.existsSync(textPath) &&
     fs.existsSync(referenceManifestPath)
   ) {
-    const cached = JSON.parse(fs.readFileSync(referenceManifestPath, "utf8"));
+    const cached = parseLocalJson(fs.readFileSync(referenceManifestPath, "utf8"));
     const manualSelection = manualReferenceSelection(args, speaker);
     const cachedSelection = Array.isArray(cached.clips)
       ? cached.clips.map(clip => String(clip.name))
@@ -1036,7 +1037,7 @@ function prepareReferenceAudio({ args, speaker, characterName, manifest }) {
   if (!args.dryRun) {
     fs.writeFileSync(
       referenceManifestPath,
-      `${JSON.stringify(prepared, null, 2)}\n`,
+      `${serializeLocalJson(prepared)}\n`,
     );
   }
   manifest.references[referenceKey] = {
@@ -1764,7 +1765,7 @@ async function main() {
   }
 
   const storyId = resolveStoryId(args, storyPath);
-  const story = JSON.parse(fs.readFileSync(storyPath, "utf8"));
+  const story = parseLocalJson(fs.readFileSync(storyPath, "utf8"));
   if (!story || !Array.isArray(story.content)) {
     throw new Error("Story JSON must have a content array");
   }

@@ -1,3 +1,4 @@
+import { parseLocalJson, serializeLocalJson } from "../../../create-story/local-paths.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -48,7 +49,7 @@ export function readJson(filePath, fallback) {
     throw new Error(`JSON file does not exist: ${filePath}`);
   }
   try {
-    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+    return parseLocalJson(fs.readFileSync(filePath, "utf8"));
   } catch (error) {
     throw new Error(`Cannot parse JSON ${filePath}: ${error.message}`);
   }
@@ -57,7 +58,7 @@ export function readJson(filePath, fallback) {
 export function writeJsonAtomic(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(temporaryPath, `${JSON.stringify(value, null, 2)}\n`);
+  fs.writeFileSync(temporaryPath, `${serializeLocalJson(value)}\n`);
   fs.renameSync(temporaryPath, filePath);
 }
 

@@ -1,3 +1,4 @@
+import { configuredPath, serializeLocalJson } from "../create-story/local-paths.mjs";
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,7 +84,7 @@ async function main() {
     });
   }
   await server.listen();
-  browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }), headless: !flags['no-headless'], args: [
+  browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: configuredPath(process.env.CHROME_PATH) } : { channel: 'chrome' }), headless: !flags['no-headless'], args: [
     '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--mute-audio',
     ...(process.platform === 'linux' ? ['--use-gl=angle', '--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'] : []),
@@ -108,11 +109,11 @@ async function main() {
   }
   const enhancedPages = new Map();
   function enhance(file, entry, scale = 2) {
-    const binary = process.env.REAL_ESRGAN_BIN;
+    const binary = process.env.REAL_ESRGAN_BIN ? configuredPath(process.env.REAL_ESRGAN_BIN) : "";
     const enhanced = `${file}.sr${scale}.png`;
     if (!fs.existsSync(enhanced)) {
       if (!binary || !fs.existsSync(binary)) throw new Error('REAL_ESRGAN_BIN is required for uncached super-resolution assets');
-      execFileSync(binary, ['-i', file, '-o', enhanced, '-s', String(scale), '-n', 'realesr-animevideov3', '-m', process.env.REAL_ESRGAN_MODELS || path.join(path.dirname(binary), 'models'), '-j', '1:1:1', '-t', '128'], { stdio: 'inherit' });
+      execFileSync(binary, ['-i', file, '-o', enhanced, '-s', String(scale), '-n', 'realesr-animevideov3', '-m', configuredPath(process.env.REAL_ESRGAN_MODELS, path.join(path.dirname(binary), 'models')), '-j', '1:1:1', '-t', '128'], { stdio: 'inherit' });
     }
     entry.superResolution = { model: 'realesr-animevideov3', scale, file: enhanced, ...mediaInfo(enhanced).streams[0] };
     return enhanced;
@@ -280,7 +281,7 @@ async function main() {
   await server.close(); server = null;
   const duration = frames / fps;
   fs.writeFileSync(path.join(directory, 'audio-events.json'), JSON.stringify(events, null, 2));
-  fs.writeFileSync(path.join(directory, 'assets.json'), JSON.stringify([...manifest.values()], null, 2));
+  fs.writeFileSync(path.join(directory, 'assets.json'), JSON.stringify([...manifest.values()].map(entry => ({ ...entry, file: path.relative(appRoot, entry.file), ...(entry.superResolution ? { superResolution: { ...entry.superResolution, file: path.relative(appRoot, entry.superResolution.file) } } : {}) })), null, 2));
   if (!ended) throw new Error(`Story did not end within ${maxSeconds}s; partial video retained for diagnosis`);
   const wav = path.join(directory, 'audio.wav');
   const inputs = [], filters = [], outputs = [];
@@ -333,7 +334,7 @@ async function main() {
     const destination=path.resolve(String(flags.output)); fs.mkdirSync(path.dirname(destination),{recursive:true});
     const temporary=`${destination}.tmp-${process.pid}`;fs.copyFileSync(output,temporary);fs.renameSync(temporary,destination);report.publishedOutput=destination;
   }
-  fs.writeFileSync(path.join(directory, 'report.json'), JSON.stringify(report, null, 2)); console.log(JSON.stringify(report, null, 2));
+  fs.writeFileSync(path.join(directory, 'report.json'), serializeLocalJson(report)); console.log(JSON.stringify(report, null, 2));
 }
 try { await main(); } catch (error) { console.error(error); process.exitCode = 1; }
 finally { await browser?.close(); svtSockets?.close(); await server?.close(); await svtEncoder?.close(); }

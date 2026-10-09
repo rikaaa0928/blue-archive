@@ -1,3 +1,4 @@
+import { configuredPath, parseLocalJson, serializeLocalJson } from "./local-paths.mjs";
 import fs from "fs";
 import crypto from "crypto";
 import path from "path";
@@ -100,7 +101,7 @@ function parseArgs(argv) {
     output: "",
     manifest: "",
     localFileRoot:
-      process.env.BA_LOCAL_FILE_ROOT || path.resolve(appRoot, ".local-files"),
+      configuredPath(process.env.BA_LOCAL_FILE_ROOT, ".local-files"),
     bucket: process.env.R2_BUCKET || "",
     accountId: process.env.CLOUDFLARE_ACCOUNT_ID || "",
     accessKeyId: process.env.R2_ACCESS_KEY_ID || "",
@@ -363,7 +364,7 @@ async function uploadItems(args, items, manifestPath, manifest) {
     console.log(`Uploaded (${uploadedCount}/${items.length}) ${item.objectKey}`);
 
     if (manifestPath && manifest && uploadedCount % 10 === 0) {
-      fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+      fs.writeFileSync(manifestPath, `${serializeLocalJson(manifest)}\n`);
     }
   }
 }
@@ -554,12 +555,12 @@ async function main() {
   if (!fs.existsSync(manifestPath)) {
     throw new Error(`ZeroTTS manifest not found: ${manifestPath}`);
   }
-  const story = JSON.parse(fs.readFileSync(storyPath, "utf8"));
+  const story = parseLocalJson(fs.readFileSync(storyPath, "utf8"));
   if (!story || !Array.isArray(story.content)) {
     throw new Error("Story JSON must have a content array");
   }
 
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const manifest = parseLocalJson(fs.readFileSync(manifestPath, "utf8"));
   let clearedSkippedRows = 0;
   for (const index of args.skipIndices) {
     if (!story.content[index]) throw new Error(`Skipped TTS index is outside story content: ${index}`);
@@ -592,7 +593,7 @@ async function main() {
     console.log("No completed local TTS audio found in the manifest.");
     if (!args.dryRun) {
       fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-      fs.writeFileSync(outputPath, `${JSON.stringify(story, null, 2)}\n`);
+      fs.writeFileSync(outputPath, `${serializeLocalJson(story)}\n`);
     }
     return;
   }
@@ -628,8 +629,8 @@ async function main() {
   }
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-  fs.writeFileSync(outputPath, `${JSON.stringify(story, null, 2)}\n`);
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  fs.writeFileSync(outputPath, `${serializeLocalJson(story)}\n`);
+  fs.writeFileSync(manifestPath, `${serializeLocalJson(manifest)}\n`);
   console.log(`Rewritten ${rewritten} VoiceJp URLs: ${outputPath}`);
 }
 

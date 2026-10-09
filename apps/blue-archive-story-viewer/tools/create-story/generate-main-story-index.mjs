@@ -1,3 +1,4 @@
+import { configuredPath, scenarioSchemaPath } from "./local-paths.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import url from "node:url";
@@ -9,8 +10,7 @@ import {
 
 const currentDirectory = path.dirname(url.fileURLToPath(import.meta.url));
 const appRoot = path.resolve(currentDirectory, "..", "..");
-const defaultScenarioScriptPath = process.env.BA_SCENARIO_SCHEMA_PATH ||
-  "/Volumes/storage/ba-asset-data-global/extracted/Table/ExcelDB/ScenarioScriptDBSchema.json";
+const defaultScenarioScriptPath = scenarioSchemaPath();
 const defaultOutputPath = path.join(appRoot, "src", "index", "mainStoryIndex.generated.json");
 const languageFields = ["TextJp", "TextCn", "TextTw", "TextKr", "TextEn", "TextTh"];
 
@@ -90,7 +90,7 @@ export function buildGeneratedMainStoryIndex({ episodes, storyRoot }) {
 
 export function updateGeneratedMainStoryIndex({
   scenarioScriptPath = defaultScenarioScriptPath,
-  scenarioModePath = process.env.BA_SCENARIO_MODE_SCHEMA_PATH || "",
+  scenarioModePath = (process.env.BA_SCENARIO_MODE_SCHEMA_PATH ? configuredPath(process.env.BA_SCENARIO_MODE_SCHEMA_PATH) : ""),
   storyRoot = path.join(appRoot, "public", "story", "main"),
   outputPath = defaultOutputPath,
 } = {}) {

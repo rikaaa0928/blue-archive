@@ -1,3 +1,4 @@
+import { scenarioSchemaPath } from "./local-paths.mjs";
 import fs from "fs";
 import path from "path";
 import url from "url";
@@ -12,8 +13,7 @@ loadEnvFile(path.join(appRoot, ".env"));
 loadEnvFile(path.join(repoRoot, ".env"));
 
 const defaultSchemaPath =
-  process.env.BA_SCENARIO_SCHEMA_PATH ||
-  "/Volumes/storage/ba-asset-data-global/extracted/Table/ExcelDB/ScenarioScriptDBSchema.json";
+  scenarioSchemaPath();
 
 function loadEnvFile(envPath) {
   if (!fs.existsSync(envPath)) {

@@ -1,3 +1,4 @@
+import { configuredPath, scenarioSchemaPath } from "../../../create-story/local-paths.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -145,11 +146,10 @@ export function resolveMainSeries(query = "all", options = {}) {
       .map(name => name.replace(/\.json$/u, ""))
     : [];
   loadEnvFiles();
-  const scenarioScriptPath = options.scenarioScriptPath || process.env.BA_SCENARIO_SCHEMA_PATH ||
-    "/Volumes/storage/ba-asset-data-global/extracted/Table/ExcelDB/ScenarioScriptDBSchema.json";
+  const scenarioScriptPath = options.scenarioScriptPath || scenarioSchemaPath();
   const { episodes } = loadMainStoryEpisodes(
     scenarioScriptPath,
-    options.scenarioModePath || process.env.BA_SCENARIO_MODE_SCHEMA_PATH || "",
+    options.scenarioModePath || (process.env.BA_SCENARIO_MODE_SCHEMA_PATH ? configuredPath(process.env.BA_SCENARIO_MODE_SCHEMA_PATH) : ""),
   );
   const episodeByStoryId = new Map(episodes.map(episode => [episode.storyId, episode]));
   const storyIds = [...new Set([...episodes.map(episode => episode.storyId), ...publicStoryIds])]

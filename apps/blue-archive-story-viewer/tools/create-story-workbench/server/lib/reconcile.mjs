@@ -1,3 +1,4 @@
+import { configuredPath, scenarioSchemaPath } from "../../../create-story/local-paths.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -69,8 +70,7 @@ const requiredTableFiles = [
 
 function schemaDirectory() {
   loadEnvFiles();
-  const schema = process.env.BA_SCENARIO_SCHEMA_PATH ||
-    "/Volumes/storage/ba-asset-data-global/extracted/Table/ExcelDB/ScenarioScriptDBSchema.json";
+  const schema = scenarioSchemaPath();
   return path.dirname(schema);
 }
 
@@ -126,7 +126,7 @@ export function inspectTables() {
 function readPlayerNameRows() {
   loadEnvFiles();
   const candidates = [
-    process.env.BA_PLAYER_CHARACTER_NAME_TABLE_PATH,
+    process.env.BA_PLAYER_CHARACTER_NAME_TABLE_PATH ? configuredPath(process.env.BA_PLAYER_CHARACTER_NAME_TABLE_PATH) : "",
     path.join(localFilesRoot, "player-data", "ScenarioCharacterNameExcelTable.json"),
   ].filter(Boolean);
   for (const candidate of candidates) {
@@ -142,9 +142,7 @@ function readPlayerNameRows() {
 
 export function inspectResources(story, workspaceId = null) {
   loadEnvFiles();
-  const characterRoot = path.resolve(
-    process.env.BA_CHARACTER_RESOURCE_ROOT || path.join(localFilesRoot, "ba-characters"),
-  );
+  const characterRoot = configuredPath(process.env.BA_CHARACTER_RESOURCE_ROOT, ".local-files/ba-characters");
   const rows = readPlayerNameRows();
   const rowById = new Map(rows.map(row => [Number(row.CharacterName), row]));
   const review1Revision = workspaceId ? getLatestRevisionForStage(workspaceId, "review-1") : null;
