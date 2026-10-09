@@ -5,6 +5,7 @@ import { execFileSync } from 'child_process';
 import { normalizeStoryPath } from '../../tools/create-story/story-path.mjs';
 import { resolveRecordOutputPath } from './record-output-path.mjs';
 import { downloadNextEpisodePreview } from './next-episode-preview.mjs';
+import { configuredPath } from '../../tools/create-story/local-paths.mjs';
 
 const captureSampleRate = 48000;
 
@@ -131,7 +132,7 @@ async function main() {
   console.log(`Using shared browser resource cache: ${browserCacheDir}`);
 
   const browser = await chromium.launch({
-    channel: 'chrome',
+    ...(process.env.CHROME_PATH ? { executablePath: configuredPath(process.env.CHROME_PATH) } : { channel: 'chrome' }),
     headless,
     args: [
       '--autoplay-policy=no-user-gesture-required',
