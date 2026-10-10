@@ -134,3 +134,52 @@ test("one-click completion accepts candidates and advances through recording", (
 test("does not start a batch when shared source tables are unavailable", () => {
   assert.equal(nextBatchStep(state(false), null).gate, "tables");
 });
+
+function completeProductionWithSpeaker(sourceSpeaker, resolution = { type: "npc" }) {
+  return production({
+    cn: { generationCount: 1, ready: true },
+    voice: {
+      speakers: {
+        scannedAt: "2026-10-10T00:00:00Z", ready: true, unresolvedCount: 0,
+        items: [{ sourceSpeaker, resolution }],
+      },
+      references: { ready: true },
+      script: { generationCount: 1, ready: true },
+      tts: { voiceStoryReady: true },
+    },
+    assembly: { current: true, inspection: { errors: [], choices: [] } },
+  });
+}
+
+test("question-mark NPCs finish voice generation and assembly before waiting instead of recording", () => {
+  const current = completeProductionWithSpeaker("???");
+  assert.deepEqual(nextBatchStep(state(), {
+    ...current, voice: { ...current.voice, references: { ready: false } },
+  }, "complete"), { action: "production-reference-prepare" });
+  assert.deepEqual(nextBatchStep(state(), {
+    ...current, voice: { ...current.voice, tts: { voiceStoryReady: false } },
+  }, "complete"), { action: "production-tts" });
+  assert.deepEqual(nextBatchStep(state(), {
+    ...current, assembly: { current: false },
+  }, "complete"), { action: "production-assemble" });
+  for (const sourceSpeaker of ["???", "？？？", " ? ? ? "]) {
+    const step = nextBatchStep(state(), completeProductionWithSpeaker(sourceSpeaker), "complete");
+    assert.equal(step.gate, "production-anonymous-npc-recording");
+    assert.equal(step.action, undefined);
+    assert.match(step.label, /配音已生成上传/);
+  }
+});
+
+test("named NPCs and manually identified question-mark speakers still record", () => {
+  for (const sourceSpeaker of ["헬멧단 B", "钢盔团B", "ヘルメット団B"]) {
+    assert.deepEqual(nextBatchStep(state(), completeProductionWithSpeaker(sourceSpeaker), "complete"), {
+      action: "production-record",
+    });
+  }
+  assert.deepEqual(nextBatchStep(state(), completeProductionWithSpeaker("???", {
+    type: "character", stableKey: "사오리", characterName: "纱织",
+  }), "complete"), { action: "production-record" });
+  assert.deepEqual(nextBatchStep(state(), completeProductionWithSpeaker("???", {
+    type: "collective", members: ["사오리", "아즈사"],
+  }), "complete"), { action: "production-record" });
+});

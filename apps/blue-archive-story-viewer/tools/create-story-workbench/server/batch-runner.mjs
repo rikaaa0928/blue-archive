@@ -67,6 +67,15 @@ export function nextBatchStep(state, production = null, mode = "review") {
         Number(production.preview.branches.defaultSelectionGroups[choice.index])));
   });
   if (!branchesReady) return { action: "production-branches-default" };
+  const anonymousNpcs = (production.voice.speakers.items ?? []).filter(item =>
+    item.resolution?.type === "npc" &&
+    String(item.sourceSpeaker ?? "").normalize("NFKC").replace(/\s/gu, "") === "???");
+  if (anonymousNpcs.length) {
+    return {
+      gate: "production-anonymous-npc-recording",
+      label: `${anonymousNpcs.length} 处问号 NPC 尚未确认身份；配音已生成上传，跳过自动录制，等待人工处理`,
+    };
+  }
   if (!production.recording.current) return { action: "production-record" };
   return { gate: "production-recording-complete", label: "录制与完整性验收已完成" };
 }
