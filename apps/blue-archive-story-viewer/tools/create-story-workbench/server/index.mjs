@@ -67,6 +67,16 @@ import {
 loadEnvFiles();
 await ensureLocalSpineResources();
 
+console.log("Building Story Player before starting Workbench...");
+const playerBuild = spawnSync("pnpm", ["build"], {
+  cwd: path.resolve(appRoot, "../../lib/ba-story-player"),
+  stdio: "inherit",
+});
+if (playerBuild.error) throw playerBuild.error;
+if (playerBuild.status !== 0) {
+  throw new Error(`Story Player build failed (${playerBuild.signal || playerBuild.status})`);
+}
+
 const host = process.env.STORY_WORKBENCH_HOST || "127.0.0.1";
 const port = Number(process.env.STORY_WORKBENCH_PORT || 4178);
 const resourceAudioExtensions = new Set([".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav"]);
