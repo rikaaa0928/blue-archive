@@ -12,8 +12,8 @@ HEADLESS="true"
 SUBTITLE_LANGUAGE="cn"
 CLEAR_BROWSER_CACHE="false"
 STORY_FILE=""
-RECORDING_MODE="realtime"
-ADAPTIVE_FRAMES="false"
+RECORDING_MODE="canvas"
+ADAPTIVE_FRAMES="true"
 ENCODER_BACKEND="webcodecs"
 ENCODER_QUEUE="12"
 
@@ -23,6 +23,7 @@ usage() {
   echo "Example: ./run-record.sh eventStory/10014005"
   echo "Example: ./run-record.sh eventStory/10014005 --subtitle=en"
   echo "Default subtitles: Chinese only (--subtitle=cn)"
+  echo "Default recording: offline 4K, Chrome AV1, adaptive frames up to 60fps"
 }
 
 for arg in "$@"; do

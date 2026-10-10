@@ -296,7 +296,7 @@
               <a class="ghost small" :href="recordingVideoUrl" target="_blank" rel="noopener">打开视频</a>
               <button class="ghost small" @click="revealRecording">在 Finder 中显示</button>
             </div>
-            <label class="canvas-recording-toggle"><input v-model="canvasRecording" type="checkbox" :disabled="busy" /> 使用新方式录制（实验性 · 4K / 最高60fps / AV1）</label>
+            <label class="canvas-recording-toggle"><input v-model="canvasRecording" type="checkbox" :disabled="busy" /> 离线录制（默认 · 4K / 最高60fps / Chrome AV1；取消勾选使用实时录制）</label>
             <label v-if="canvasRecording" class="canvas-recording-toggle"><input v-model="adaptiveFrames" type="checkbox" :disabled="busy" /> 静态帧合并（推荐 · 动态画面最高60fps）</label>
             <label v-if="canvasRecording" class="canvas-recording-toggle">AV1 编码器
               <select v-model="encoderBackend" :disabled="busy"><option value="webcodecs">Chrome AV1（默认）</option><option value="svt-av1">SVT-AV1（实验）</option></select>
@@ -355,7 +355,7 @@ const selectedCnRunId = ref(""); const selectedCnRun = ref(null); const cnRunLoa
 const selectedScriptRunId = ref(""); const selectedScriptRun = ref(null); const scriptRunLoading = ref(false);
 const cnEditNote = ref(""); const scriptEditNote = ref(""); const referenceOpen = ref(false);
 const ttsLines = ref([]);
-const canvasRecording = ref(false);
+const canvasRecording = ref(true);
 const adaptiveFrames = ref(true);
 const encoderBackend = ref('webcodecs');
 const encoderQueue = ref(12);
@@ -492,6 +492,6 @@ const isEventStory = computed(() => props.status?.workspace?.identity?.type === 
 const isMainStory = computed(() => props.status?.workspace?.identity?.type === "main");
 function shortDigest(value) { return String(value || "").replace("sha256:", "").slice(0, 10); } function formatTime(value) { return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : ""; }
 
-watch(() => props.workspaceId, () => { canvasRecording.value = false; adaptiveFrames.value = true; encoderBackend.value = 'webcodecs'; encoderQueue.value = 12; speakerContextStory.value = null; resetSpeakerPlayer(); activeSpeakerKey.value = ""; speakerBatchSelection.value = new Set(); selectedCnRunId.value = ""; selectedCnRun.value = null; selectedScriptRunId.value = ""; selectedScriptRun.value = null; load(); }); watch(() => props.section, next => { if (next !== "production-voice") { resetSpeakerPlayer(); return; } if (production.value?.voice.speakers.scannedAt) loadSpeakerContextStory().catch(cause => emit("error", cause)); }); watch(() => props.latestJob?.status, (next, previous) => { if (next && next !== "running" && previous === "running") load(); });
+watch(() => props.workspaceId, () => { canvasRecording.value = true; adaptiveFrames.value = true; encoderBackend.value = 'webcodecs'; encoderQueue.value = 12; speakerContextStory.value = null; resetSpeakerPlayer(); activeSpeakerKey.value = ""; speakerBatchSelection.value = new Set(); selectedCnRunId.value = ""; selectedCnRun.value = null; selectedScriptRunId.value = ""; selectedScriptRun.value = null; load(); }); watch(() => props.section, next => { if (next !== "production-voice") { resetSpeakerPlayer(); return; } if (production.value?.voice.speakers.scannedAt) loadSpeakerContextStory().catch(cause => emit("error", cause)); }); watch(() => props.latestJob?.status, (next, previous) => { if (next && next !== "running" && previous === "running") load(); });
 onMounted(load);
 </script>

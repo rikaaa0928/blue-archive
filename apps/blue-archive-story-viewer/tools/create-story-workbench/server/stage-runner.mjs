@@ -1136,17 +1136,18 @@ function recordStory(workspace, params) {
 }
 
 export function recordingModeArguments(params = {}) {
-  const mode = params.recordingMode ?? 'realtime';
+  const mode = params.recordingMode ?? 'canvas';
   if (!['realtime', 'canvas'].includes(mode)) throw new Error(`Unsupported recording mode: ${mode}`);
   if (params.adaptiveFrames !== undefined && typeof params.adaptiveFrames !== 'boolean') throw new Error('adaptiveFrames must be boolean');
   const encoderBackend = params.encoderBackend ?? 'webcodecs';
   const encoderQueue = params.encoderQueue ?? 12;
   if (!['webcodecs', 'svt-av1'].includes(encoderBackend)) throw new Error(`Unsupported encoder backend: ${encoderBackend}`);
   if (!Number.isInteger(encoderQueue) || encoderQueue < 4 || encoderQueue > 32) throw new Error('encoderQueue must be an integer from 4 to 32');
-  return mode === 'canvas' ? ['--recording-mode=canvas', `--adaptive-frames=${params.adaptiveFrames !== false}`, `--encoder-backend=${encoderBackend}`, `--encoder-queue=${encoderQueue}`] : [];
+  return mode === 'canvas' ? ['--recording-mode=canvas', `--adaptive-frames=${params.adaptiveFrames !== false}`, `--encoder-backend=${encoderBackend}`, `--encoder-queue=${encoderQueue}`] : ['--recording-mode=realtime'];
 }
 
 function productionRecord(workspace, params) {
+  params = { ...params, recordingMode: params.recordingMode ?? "canvas" };
   const modeArguments = recordingModeArguments(params);
   const production = validateProductionPreviewBranches(workspace.id);
   const paths = productionPaths(workspace.id);

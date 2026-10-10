@@ -19,10 +19,10 @@ test("excludes preserved viewer voice and reviewed no-voice lines from TTS", () 
   assert.deepEqual(productionTtsIndices(production, story), [1]);
 });
 
-test('canvas recording is opt-in and unknown recording modes fail before execution', async () => {
+test('canvas Chrome AV1 recording is the default and realtime remains explicit', async () => {
   const { recordingModeArguments } = await import('./stage-runner.mjs');
-  assert.deepEqual(recordingModeArguments({}), []);
-  assert.deepEqual(recordingModeArguments({recordingMode:'realtime'}), []);
+  assert.deepEqual(recordingModeArguments({}), ['--recording-mode=canvas','--adaptive-frames=true','--encoder-backend=webcodecs','--encoder-queue=12']);
+  assert.deepEqual(recordingModeArguments({recordingMode:'realtime'}), ['--recording-mode=realtime']);
   assert.deepEqual(recordingModeArguments({recordingMode:'canvas'}), ['--recording-mode=canvas','--adaptive-frames=true','--encoder-backend=webcodecs','--encoder-queue=12']);
   assert.deepEqual(recordingModeArguments({recordingMode:'canvas',adaptiveFrames:false}), ['--recording-mode=canvas','--adaptive-frames=false','--encoder-backend=webcodecs','--encoder-queue=12']);
   assert.throws(()=>recordingModeArguments({recordingMode:'canvas',adaptiveFrames:'false'}), /must be boolean/);
