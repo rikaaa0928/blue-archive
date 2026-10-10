@@ -18,7 +18,27 @@ function jobPayloadPath(workspace, jobId) {
 }
 
 function readJob(workspace, jobId) {
-  let payload = readJson(jobPayloadPath(workspace, jobId));
+  let payload;
+  try {
+    payload = readJson(jobPayloadPath(workspace, jobId));
+  } catch (error) {
+    if (!error.message.startsWith("Cannot parse JSON ")) throw error;
+    // Preserve damaged history on disk while allowing other tasks to proceed.
+    const logPath = path.join(jobDirectory(workspace, jobId), "log.txt");
+    return {
+      schemaVersion: 1,
+      id: jobId,
+      workspaceId: workspace.id,
+      action: jobId.slice(jobId.indexOf("-") + 1),
+      status: "interrupted",
+      corrupt: true,
+      createdAt: fs.statSync(jobPayloadPath(workspace, jobId)).mtime.toISOString(),
+      params: {},
+      result: null,
+      error: error.message,
+      log: `${fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : ""}\n任务状态文件损坏，原文件已保留。${error.message}`,
+    };
+  }
   if (payload.status === "running" && !activeJobs.has(`${workspace.id}/${jobId}`)) {
     let alive = false;
     try { process.kill(payload.pid, 0); alive = true; } catch {}
@@ -50,7 +70,6 @@ export function listRunningJobs(workspaceId) {
   if (!fs.existsSync(workspace.paths.jobs)) return [];
   return fs.readdirSync(workspace.paths.jobs, { withFileTypes: true })
     .filter(entry => entry.isDirectory() && fs.existsSync(jobPayloadPath(workspace, entry.name)))
-    .filter(entry => readJson(jobPayloadPath(workspace, entry.name)).status === "running")
     .map(entry => readJob(workspace, entry.name))
     .filter(job => job.status === "running")
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));

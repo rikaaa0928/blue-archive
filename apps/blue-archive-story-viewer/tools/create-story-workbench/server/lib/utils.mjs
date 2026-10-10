@@ -58,8 +58,20 @@ export function readJson(filePath, fallback) {
 export function writeJsonAtomic(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(temporaryPath, `${serializeLocalJson(value)}\n`);
+  const descriptor = fs.openSync(temporaryPath, "w");
+  try {
+    fs.writeFileSync(descriptor, `${serializeLocalJson(value)}\n`);
+    fs.fsyncSync(descriptor);
+  } finally {
+    fs.closeSync(descriptor);
+  }
   fs.renameSync(temporaryPath, filePath);
+  const directoryDescriptor = fs.openSync(path.dirname(filePath), "r");
+  try {
+    fs.fsyncSync(directoryDescriptor);
+  } finally {
+    fs.closeSync(directoryDescriptor);
+  }
 }
 
 export function writeTextAtomic(filePath, value) {
