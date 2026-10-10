@@ -2,7 +2,6 @@ import { configuredPath, serializeLocalJson } from "../create-story/local-paths.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer } from 'vite';
@@ -15,6 +14,7 @@ import { scaleAtlasPixels, atlasPages } from './spine-atlas.mjs';
 import { recordingServerOptions } from './recording-server.mjs';
 import { renderBatch } from './render-batch.mjs';
 import { startSvtEncoder } from './svt-encoder.mjs';
+import { createAssetCache, normalizeAssetUrl } from './asset-cache.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(root, '../..');
 const require = createRequire(path.join(appRoot, 'scripts/record-story/package.json'));
@@ -38,7 +38,6 @@ fs.mkdirSync(directory, { recursive: true }); fs.mkdirSync(cache, { recursive: t
 fs.writeFileSync(path.join(directory, 'story.json'), JSON.stringify(story, null, 2));
 const manifest = new Map();
 const contentTypes = { '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json', '.atlas': 'text/plain', '.skel': 'application/octet-stream', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
-const digest = input => createHash('sha256').update(input).digest('hex');
 function mediaInfo(file) {
   return JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height,sample_rate:format=duration', '-of', 'json', file], { encoding: 'utf8' }));
 }
@@ -90,16 +89,16 @@ async function main() {
     ...(process.platform === 'linux' ? ['--use-gl=angle', '--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'] : []),
   ] });
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+  const cachedAsset = createAssetCache({
+    sharedDirectory: cache,
+    voiceDirectory: path.join(directory, 'voice-assets'),
+    voiceUrls: story.content.map(row => row.VoiceJp),
+    request: context.request,
+  });
   async function asset(url) {
-    url = new URL(url, 'http://127.0.0.1:5184').href;
-    const normalized = url.replace(/\?t=\d+$/, '');
-    const extension = path.extname(new URL(url).pathname) || '.bin';
-    const file = path.join(cache, digest(normalized) + extension);
-    if (!fs.existsSync(file)) {
-      const response = await context.request.get(url, { timeout: 60000 });
-      if (!response.ok()) throw new Error(`Asset HTTP ${response.status()}: ${url}`);
-      fs.writeFileSync(file, await response.body());
-    }
+    const normalized = normalizeAssetUrl(url);
+    const extension = path.extname(new URL(normalized).pathname) || '.bin';
+    const file = await cachedAsset(url);
     if (!manifest.has(normalized)) {
       const entry = { url: normalized, file, bytes: fs.statSync(file).size };
       if (/\.(png|jpg|webp)$/i.test(extension)) Object.assign(entry, mediaInfo(file).streams?.[0]);

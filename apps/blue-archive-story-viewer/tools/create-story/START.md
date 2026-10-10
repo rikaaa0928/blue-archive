@@ -42,6 +42,8 @@ pnpm -C apps/blue-archive-story-viewer story-workbench
 
 每次启动会先重新构建 `ba-story-player`，再构建工作台界面；播放器构建失败时会停止启动。
 
+离线录制每次会重新获取当前剧情的配音，并保存为本次录制专用文件，避免同一音频 URL 更新后复用旧音色；背景、Spine 和 BGM 等公共资源继续复用共享缓存。
+
 浏览器打开 `http://127.0.0.1:4178`。默认只监听 localhost；远端机器需要局域网访问时，在应用
 `.env` 中配置 `STORY_WORKBENCH_HOST=192.168.0.121`（替换为该机器的局域网地址），
 `STORY_WORKBENCH_PORT` 默认是 `4178`，并在防火墙允许客户端访问此端口。
