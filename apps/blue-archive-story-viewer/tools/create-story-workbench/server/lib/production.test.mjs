@@ -17,6 +17,7 @@ import {
   getProduction,
   initializeProduction,
   inspectAssembly,
+  materializeProductionStory,
   recordCnGeneration,
   recordSpeakerScan,
   recordVoiceScriptGeneration,
@@ -405,6 +406,14 @@ test("requires a current validated recording before final preview approval", () 
     metadataRecording.validation.ffprobe = false;
     fs.writeFileSync(recordingPath, JSON.stringify(metadataRecording));
     assert.equal(getProduction(workspace.id).recording.current, false);
+    assert.equal(getProduction(workspace.id).preview.complete, false);
+    metadataRecording.validation.ffprobe = true;
+    fs.writeFileSync(recordingPath, JSON.stringify(metadataRecording));
+    assert.equal(getProduction(workspace.id).preview.complete, true);
+    fs.unlinkSync(videoPath);
+    assert.equal(getProduction(workspace.id).recording.current, false);
+    assert.equal(getProduction(workspace.id).preview.complete, false);
+    assert.throws(() => materializeProductionStory(workspace.id), /Confirm the current preview video/u);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

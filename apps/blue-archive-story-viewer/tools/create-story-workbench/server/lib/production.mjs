@@ -475,10 +475,10 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
       inspection,
     },
     preview: {
-      complete: Boolean(preview?.completedAt && assemblyCurrent &&
+      ...preview,
+      complete: Boolean(preview?.completedAt && recordingCurrent && assemblyCurrent &&
         preview.assemblyDigest === assemblyManifest?.storyDigest &&
         preview.branchDigest === jsonDigest(branchDecisions)),
-      ...preview,
       branches: branchDecisions,
     },
     publicArtifact: {

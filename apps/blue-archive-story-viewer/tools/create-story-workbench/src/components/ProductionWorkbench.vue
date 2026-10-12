@@ -314,8 +314,8 @@
             <p class="muted">发现问题时直接返回简中字幕、配音稿或参考音微调；重新装配后当前视频和确认状态会自动过期。</p>
           </section>
         </div>
-        <div v-if="production.preview.complete" class="publish-warning"><b>预览视频已确认</b><p>现在可以把同一份装配写入播放器使用的正式剧情目录；主线会同时更新页面索引，不会再次录制视频。</p><button class="primary" @click="materializeStory">生成正式剧情文件</button><span v-if="production.publicArtifact.current" class="completed-copy">✓ 正式文件与当前装配一致</span></div>
-        <section v-if="production.publicArtifact.current" class="post-production">
+        <div v-if="production.recording.current && production.preview.complete" class="publish-warning"><b>预览视频已确认</b><p>现在可以把同一份装配写入播放器使用的正式剧情目录；主线会同时更新页面索引，不会再次录制视频。</p><button class="primary" @click="materializeStory">生成正式剧情文件</button><span v-if="production.publicArtifact.current" class="completed-copy">✓ 正式文件与当前装配一致</span></div>
+        <section v-if="production.recording.current && production.preview.complete && production.publicArtifact.current" class="post-production">
           <div class="section-title"><div><p class="eyebrow">POST PRODUCTION</p><h2>录制与收尾</h2></div><small>每一步都有独立产物判定</small></div>
           <article><b>01</b><div><strong>正式剧情 JSON</strong><small>当前装配已经写入 public/story</small></div><span class="badge completed">已完成</span></article>
           <article v-if="isEventStory"><b>02</b><div><strong>活动索引</strong><small>同一活动未完成全部章节时也可重复更新</small></div><span :class="['badge', production.eventIndex.current ? 'completed' : 'ready']">{{ production.eventIndex.current ? '已更新' : '待执行' }}</span><button class="ghost" :disabled="busy" @click="run('production-event-index')">更新活动索引</button></article>
@@ -327,7 +327,7 @@
           <p class="muted">流程在通过完整性验收的 MP4 和封面产物处结束，不包含视频发布步骤。</p>
         </section>
         <CoverPanel
-          v-if="production.publicArtifact.current"
+          v-if="production.recording.current && production.preview.complete && production.publicArtifact.current"
           :workspace-id="workspaceId"
           @open-cover-studio="emit('open-cover-studio', status?.workspace.identity.storyId)"
           @error="emit('error', $event)"
