@@ -149,6 +149,11 @@ async function main() {
       }
       if (enhancedPages.has(url)) file = enhancedPages.get(url);
       else if (flags['super-resolution'] && /\/01_Background\//i.test(url) && entry.width < width) file = await enhance(file, entry, 4);
+      // Keep stylesheet URLs intact so relative font URLs retain their CDN base.
+      if (path.extname(file) === '.css') {
+        await route.fulfill({ path: file, contentType: 'text/css', headers: { 'Access-Control-Allow-Origin': '*' } });
+        return;
+      }
       // Large enhanced textures must stream over HTTP instead of sending their
       // base64 bodies through the Chromium control pipe.
       await route.fulfill({ status: 302, headers: { Location: assetFiles.urlFor(file), 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } });
