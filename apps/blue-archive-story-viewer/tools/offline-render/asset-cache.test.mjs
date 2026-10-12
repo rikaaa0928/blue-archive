@@ -12,6 +12,7 @@ function setup(t) {
   let body = 'old voice';
   let status = 200;
   const options = {
+    retryDelayMs: 0,
     sharedDirectory: path.join(root, 'shared'),
     request: { async get(url, config) {
       calls.push({ url, config });
@@ -64,4 +65,27 @@ test('protocol-relative voices and hourly cache busters share a single current-r
   assert.equal(await cache('http://example.test/voice.mp3?t=2'), first);
   assert.equal(fixture.calls.length, 1);
   assert.equal(fixture.calls[0].config.headers['Cache-Control'], 'no-cache');
+});
+
+test('transient downloads retry within a bound without retrying disposed contexts', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-asset-retries-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [message, expected] of [['read ETIMEDOUT', 3], ['Request context disposed.', 1]]) {
+    let calls = 0;
+    const asset = createAssetCache({ sharedDirectory: root, voiceDirectory: root, voiceUrls: [], retryDelayMs: 0,
+      request: { async get() { calls++; throw new Error(message); } },
+    });
+    await assert.rejects(asset('https://example.test/missing.png'), error => error.message === message);
+    assert.equal(calls, expected);
+    assert.equal(fs.readdirSync(root).length, 0);
+  }
+  let calls = 0;
+  const asset = createAssetCache({ sharedDirectory: root, voiceDirectory: root, voiceUrls: [], retryDelayMs: 0,
+    request: { async get() {
+      if (++calls === 1) throw new Error('socket hang up');
+      return { ok: () => true, body: async () => Buffer.from('complete image') };
+    } },
+  });
+  assert.equal(fs.readFileSync(await asset('https://example.test/recovered.png'), 'utf8'), 'complete image');
+  assert.equal(calls, 2);
 });

@@ -15,6 +15,7 @@ import { recordingServerOptions } from './recording-server.mjs';
 import { renderBatch } from './render-batch.mjs';
 import { startSvtEncoder } from './svt-encoder.mjs';
 import { createAssetCache, normalizeAssetUrl } from './asset-cache.mjs';
+import { createSerialProcessRunner } from './serial-process.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(root, '../..');
 const require = createRequire(path.join(appRoot, 'scripts/record-story/package.json'));
@@ -107,13 +108,25 @@ async function main() {
     return file;
   }
   const enhancedPages = new Map();
-  function enhance(file, entry, scale = 2) {
+  const enhancements = new Map();
+  const runSuperResolution = createSerialProcessRunner();
+  async function enhance(file, entry, scale = 2) {
     const binary = process.env.REAL_ESRGAN_BIN ? configuredPath(process.env.REAL_ESRGAN_BIN) : "";
     const enhanced = `${file}.sr${scale}.png`;
-    if (!fs.existsSync(enhanced)) {
-      if (!binary || !fs.existsSync(binary)) throw new Error('REAL_ESRGAN_BIN is required for uncached super-resolution assets');
-      execFileSync(binary, ['-i', file, '-o', enhanced, '-s', String(scale), '-n', 'realesr-animevideov3', '-m', configuredPath(process.env.REAL_ESRGAN_MODELS, path.join(path.dirname(binary), 'models')), '-j', '1:1:1', '-t', '128'], { stdio: 'inherit' });
+    if (!enhancements.has(enhanced)) {
+      const work = (async () => {
+        if (fs.existsSync(enhanced)) return;
+        if (!binary || !fs.existsSync(binary)) throw new Error('REAL_ESRGAN_BIN is required for uncached super-resolution assets');
+        const temporary = `${enhanced}.${process.pid}.tmp.png`;
+        try {
+          await runSuperResolution(binary, ['-i', file, '-o', temporary, '-s', String(scale), '-n', 'realesr-animevideov3', '-m', configuredPath(process.env.REAL_ESRGAN_MODELS, path.join(path.dirname(binary), 'models')), '-j', '1:1:1', '-t', '128']);
+          mediaInfo(temporary);
+          fs.renameSync(temporary, enhanced);
+        } finally { fs.rmSync(temporary, { force: true }); }
+      })();
+      enhancements.set(enhanced, work);
     }
+    await enhancements.get(enhanced);
     entry.superResolution = { model: 'realesr-animevideov3', scale, file: enhanced, ...mediaInfo(enhanced).streams[0] };
     return enhanced;
   }
@@ -127,12 +140,12 @@ async function main() {
         for (const page of atlasPages(original)) {
           const pageUrl = new URL(page, url).href;
           const pageFile = await asset(pageUrl);
-          enhancedPages.set(pageUrl, enhance(pageFile, manifest.get(pageUrl)));
+          enhancedPages.set(pageUrl, await enhance(pageFile, manifest.get(pageUrl)));
         }
         await route.fulfill({ body: scaleAtlasPixels(original, 2), contentType: 'text/plain' }); return;
       }
       if (enhancedPages.has(url)) file = enhancedPages.get(url);
-      else if (flags['super-resolution'] && /\/01_Background\//i.test(url) && entry.width < width) file = enhance(file, entry, 4);
+      else if (flags['super-resolution'] && /\/01_Background\//i.test(url) && entry.width < width) file = await enhance(file, entry, 4);
       await route.fulfill({ path: file, contentType: contentTypes[path.extname(file)] || 'application/octet-stream', headers: { 'Access-Control-Allow-Origin': '*' } });
     } catch (error) { errors.push(String(error)); console.error(String(error)); await route.abort(); }
   });
@@ -213,7 +226,7 @@ async function main() {
   });
   const loadStart = performance.now();
   await page.goto('http://127.0.0.1:5184/', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.__OFFLINE_READY__ || window.__OFFLINE_ERROR__, null, { timeout: 120000 });
+  await page.waitForFunction(() => window.__OFFLINE_READY__ || window.__OFFLINE_ERROR__, null, { timeout: 600000 });
   if (await page.evaluate(() => window.__OFFLINE_ERROR__)) throw new Error(await page.evaluate(() => window.__OFFLINE_ERROR__));
   sampleResources();
   console.log(`Assets ready in ${((performance.now() - loadStart) / 1000).toFixed(2)}s; ${manifest.size} assets`);
