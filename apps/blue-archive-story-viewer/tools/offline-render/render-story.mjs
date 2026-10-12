@@ -16,6 +16,7 @@ import { renderBatch } from './render-batch.mjs';
 import { startSvtEncoder } from './svt-encoder.mjs';
 import { createAssetCache, normalizeAssetUrl } from './asset-cache.mjs';
 import { createSerialProcessRunner } from './serial-process.mjs';
+import { createAssetFileServer } from './asset-file-server.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(root, '../..');
 const require = createRequire(path.join(appRoot, 'scripts/record-story/package.json'));
@@ -39,6 +40,7 @@ fs.mkdirSync(directory, { recursive: true }); fs.mkdirSync(cache, { recursive: t
 fs.writeFileSync(path.join(directory, 'story.json'), JSON.stringify(story, null, 2));
 const manifest = new Map();
 const contentTypes = { '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.json': 'application/json', '.atlas': 'text/plain', '.skel': 'application/octet-stream', '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
+const assetFiles = createAssetFileServer(contentTypes);
 function mediaInfo(file) {
   return JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height,sample_rate:format=duration', '-of', 'json', file], { encoding: 'utf8' }));
 }
@@ -60,6 +62,7 @@ async function main() {
     configFile: false, css: { postcss: { plugins: [] } }, root, publicDir: path.join(appRoot, 'public'),
     server: recordingServerOptions(path.resolve(appRoot, '../..')),
     plugins: [{ name: 'offline-recording', configureServer(server) {
+      server.middlewares.use(assetFiles.middleware);
       server.middlewares.use('/export-config.json', (_request, response) => {
         response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({language:exportConfig.language,recordSelections:exportConfig.recordSelections}));
       });
@@ -146,7 +149,9 @@ async function main() {
       }
       if (enhancedPages.has(url)) file = enhancedPages.get(url);
       else if (flags['super-resolution'] && /\/01_Background\//i.test(url) && entry.width < width) file = await enhance(file, entry, 4);
-      await route.fulfill({ path: file, contentType: contentTypes[path.extname(file)] || 'application/octet-stream', headers: { 'Access-Control-Allow-Origin': '*' } });
+      // Large enhanced textures must stream over HTTP instead of sending their
+      // base64 bodies through the Chromium control pipe.
+      await route.fulfill({ status: 302, headers: { Location: assetFiles.urlFor(file), 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } });
     } catch (error) { errors.push(String(error)); console.error(String(error)); await route.abort(); }
   });
   const page = await context.newPage();
