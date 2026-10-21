@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-import { build as buildFrontend } from "vite";
+import { buildFrontend } from "./lib/build-frontend.mjs";
 import { ensureLocalSpineResources } from "../../ensure-local-spine-resources.mjs";
 
 import { getJob, listJobs, listRunningJobs, startJob } from "./lib/jobs.mjs";

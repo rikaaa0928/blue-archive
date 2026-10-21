@@ -57,7 +57,11 @@ export async function checkloadAssetAlias(
 ) {
   if (!resourcesLoader.loadedList.includes(alias)) {
     resourcesLoader.loadedList.push(alias);
-    return await loadAssetAlias(alias, url, reportFailure);
+    // Generic backgrounds, emotions and effects must participate in the same
+    // readiness barrier as Spine and audio, including request-time upscaling.
+    const task = loadAssetAlias(alias, url, reportFailure);
+    resourcesLoader.loadTaskList.push(task);
+    return await task;
   }
   return Promise.resolve();
 }

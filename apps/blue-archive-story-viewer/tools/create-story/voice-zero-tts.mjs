@@ -19,6 +19,7 @@ import {
 } from "./shared-config.mjs";
 import { getCharacterVoice, requireCharacterVoice, saveCharacterVoice, withCharacterVoiceLock } from "./character-voices.mjs";
 import { isMissingTaskAudio, requestZeroTts } from "./zerotts-api-client.mjs";
+import { normalizeSpeakerAudio } from "./normalize-speaker-audio.mjs";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, "..", "..");
@@ -37,7 +38,7 @@ const collectiveConfigRoot = path.join(
   "config",
   "collective-voices",
 );
-const collectiveMixVersion = "collective-v1";
+const collectiveMixVersion = "collective-v2-speaker-volume";
 
 const flatStoryTypes = new Set(["main", "other"]);
 const nestedStoryTypes = new Set(["favor", "event", "group", "mini"]);
@@ -1545,6 +1546,7 @@ async function downloadTaskAudio({ args, task, storyId }) {
         delete task.audioEffectParameters;
       }
       fs.renameSync(temporaryAudioPath, audioPath);
+      task.audioSourceRevision = crypto.randomUUID();
     } finally {
       fs.rmSync(rawAudioPath, { force: true });
       fs.rmSync(temporaryAudioPath, { force: true });
@@ -1584,6 +1586,7 @@ function mixCollectiveTask({ args, task, storyId }) {
     referenceId: member.referenceId,
     downloadedTaskId: member.downloadedTaskId,
     downloadedTextHash: member.downloadedTextHash,
+    normalizedAudioHash: member.speakerNormalization?.outputHash,
     delayMs: Math.max(
       0,
       Math.round(Number(memberOverrides[member.speaker]?.delayMs || 0)),
@@ -1628,8 +1631,7 @@ function mixCollectiveTask({ args, task, storyId }) {
   filters.push(
     `${mixInputs.map((_, index) => `[a${index}]`).join("")}` +
       `amix=inputs=${mixInputs.length}:duration=longest:` +
-      "dropout_transition=0:normalize=1," +
-      "loudnorm=I=-16:TP=-1.5:LRA=8[out]",
+      "dropout_transition=0:normalize=1[out]",
   );
   ffmpegArgs.push(
     "-filter_complex",
@@ -1992,6 +1994,18 @@ async function main() {
           "permanently failed to generate voice! Please check the logs above.",
       );
       process.exit(1);
+    }
+    // Include completed, unselected lines when regenerating only part of a story.
+    const completedTasks = allVoiceLines.map(line => manifest.tasks[String(line.index)])
+      .filter(Boolean);
+    normalizeSpeakerAudio(completedTasks, {
+      save: () => saveManifest(manifestPath, manifest),
+    });
+    for (const task of completedTasks) {
+      if (task.kind === "collective" && task.status === "COMPLETED") {
+        mixCollectiveTask({ args: { ...args, force: false }, task, storyId });
+        saveManifest(manifestPath, manifest);
+      }
     }
   }
 }

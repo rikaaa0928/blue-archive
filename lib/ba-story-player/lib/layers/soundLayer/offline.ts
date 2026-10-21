@@ -18,7 +18,7 @@ export function initOfflineSound(): boolean {
     const state = useUiState();
     if (state.runtimeMuted.value) return 0;
     const key = channel === "bgm" ? "bgmVolume" : channel === "voice" ? "voiceVolume" : "sfxVolume";
-    return (state.volume.value.masterVolume ?? 1) * state.volume.value[key];
+    return (state.volume.value.masterVolume ?? 1) * state.volume.value[key] * (channel === "bgm" ? 0.6 : 1);
   };
   let bgmUrl = "";
   function play(info: PlayAudio | undefined) {

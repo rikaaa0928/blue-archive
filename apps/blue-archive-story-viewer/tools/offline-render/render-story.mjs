@@ -238,6 +238,9 @@ async function main() {
   await page.goto('http://127.0.0.1:5184/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__OFFLINE_READY__ || window.__OFFLINE_ERROR__, null, { timeout: 600000 });
   if (await page.evaluate(() => window.__OFFLINE_ERROR__)) throw new Error(await page.evaluate(() => window.__OFFLINE_ERROR__));
+  // Do not activate the virtual recording clock while intercepted textures
+  // are still being enhanced, even if the player reports readiness early.
+  await Promise.all(enhancements.values());
   sampleResources();
   console.log(`Assets ready in ${((performance.now() - loadStart) / 1000).toFixed(2)}s; ${manifest.size} assets`);
   if (errors.length) throw new Error(errors.join("\n"));

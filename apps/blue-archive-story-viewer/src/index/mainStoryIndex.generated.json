@@ -137,7 +137,183 @@
         "abstract": {
           "TextJp": ""
         },
-        "previous": 11060
+        "previous": 11060,
+        "next": 11100
+      },
+      {
+        "title": {
+          "TextJp": "手がかりを探して",
+          "TextCn": "寻找线索",
+          "TextTw": "尋找線索",
+          "TextKr": "실마리를 찾아서",
+          "TextEn": "In Search of a Clue",
+          "TextTh": "ตามหาเบาะแส"
+        },
+        "story_id": 11100,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11070,
+        "next": 11110
+      },
+      {
+        "title": {
+          "TextJp": "ブラックマーケットへ（１）",
+          "TextCn": "前往黑市（１）",
+          "TextTw": "前往黑市（１）",
+          "TextKr": "블랙마켓으로 1",
+          "TextEn": "To the Black Market! Part 1",
+          "TextTh": "ไปยังตลาดมืด 1"
+        },
+        "story_id": 11110,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11100,
+        "next": 11120
+      },
+      {
+        "title": {
+          "TextJp": "ブラックマーケットへ（２）",
+          "TextCn": "前往黑市（２）",
+          "TextTw": "前往黑市（２）",
+          "TextKr": "블랙마켓으로 2",
+          "TextEn": "To the Black Market! Part 2",
+          "TextTh": "ไปยังตลาดมืด 2"
+        },
+        "story_id": 11120,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11110,
+        "next": 11130
+      },
+      {
+        "title": {
+          "TextJp": "出動！覆面水着団（１）",
+          "TextCn": "出动！泳装蒙面团（１）",
+          "TextTw": "出動！泳裝蒙面團（１）",
+          "TextKr": "출동! 수영복 복면단 1",
+          "TextEn": "The Masked Swimsuit Gang! Part 1",
+          "TextTh": "ปฏิบัติการ! กองกำลังหน้ากากมิสึกิ 1"
+        },
+        "story_id": 11130,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11120,
+        "next": 11140
+      },
+      {
+        "title": {
+          "TextJp": "出動！覆面水着団（２）",
+          "TextCn": "出动！泳装蒙面团（２）",
+          "TextTw": "出動！泳裝蒙面團（２）",
+          "TextKr": "출동! 수영복 복면단 2",
+          "TextEn": "The Masked Swimsuit Gang! Part 2",
+          "TextTh": "ปฏิบัติการ! กองกำลังหน้ากากมิสึกิ 2"
+        },
+        "story_id": 11140,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11130,
+        "next": 11150
+      },
+      {
+        "title": {
+          "TextJp": "行こう、夕日に向かって！",
+          "TextCn": "朝着夕阳出发吧！",
+          "TextTw": "朝著夕陽出發吧！",
+          "TextKr": "가자, 석양을 향해!",
+          "TextEn": "Riding off Into the Sunset!",
+          "TextTh": "ไปกันเลย มุ่งไปหาพระอาทิตย์ตก!"
+        },
+        "story_id": 11150,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11140,
+        "next": 11160
+      },
+      {
+        "title": {
+          "TextJp": "明かされる真実",
+          "TextCn": "真相大白",
+          "TextTw": "真相大白",
+          "TextKr": "밝혀지는 진실",
+          "TextEn": "The Truth Revealed",
+          "TextTh": "ความจริงที่ถูกเปิดเผย"
+        },
+        "story_id": 11160,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11150,
+        "next": 11170
+      },
+      {
+        "title": {
+          "TextJp": "立ち込める暗雲",
+          "TextCn": "乌云密布",
+          "TextTw": "烏雲密布",
+          "TextKr": "드리우는 먹구름",
+          "TextEn": "The Gathering Storm",
+          "TextTh": "เมฆฝนที่ดำทะมึน"
+        },
+        "story_id": 11170,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11160,
+        "next": 11180
+      },
+      {
+        "title": {
+          "TextJp": "友だちなんかじゃないわよ！",
+          "TextCn": "才不是什么朋友！",
+          "TextTw": "才不是什麼朋友！",
+          "TextKr": "친구 같은 게 아니라고!",
+          "TextEn": "We're Not Their Friends!",
+          "TextTh": "ไม่ใช่เพื่อนกันสักหน่อย!"
+        },
+        "story_id": 11180,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11170,
+        "next": 11190
+      },
+      {
+        "title": {
+          "TextJp": "あんたたち、許さない！",
+          "TextCn": "你们这些家伙，不可饶恕！",
+          "TextTw": "混蛋，不可饒恕！",
+          "TextKr": "용서 못 해, 네놈들!",
+          "TextEn": "You'll Pay for This!",
+          "TextTh": "ยกโทษให้ไม่ได้!"
+        },
+        "story_id": 11190,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11180,
+        "next": 11200
+      },
+      {
+        "title": {
+          "TextJp": "風紀委員会、参戦！",
+          "TextCn": "风纪委员会，参战！",
+          "TextTw": "風紀委員會，參戰！",
+          "TextKr": "선도부, 참전!",
+          "TextEn": "The Prefect Team Goes to War!",
+          "TextTh": "กรรมการวินัยเข้าร่วมรบ!"
+        },
+        "story_id": 11200,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11190
       }
     ]
   },

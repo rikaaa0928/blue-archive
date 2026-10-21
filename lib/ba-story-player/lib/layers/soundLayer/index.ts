@@ -151,7 +151,7 @@ export function soundInit() {
       return 0;
     }
     const vol = UiState.volume.value;
-    return (vol.masterVolume ?? 1) * vol[channel];
+    return (vol.masterVolume ?? 1) * vol[channel] * (channel === "bgmVolume" ? 0.6 : 1);
   }
   watch(
     () => [UiState.volume.value, UiState.runtimeMuted.value],
