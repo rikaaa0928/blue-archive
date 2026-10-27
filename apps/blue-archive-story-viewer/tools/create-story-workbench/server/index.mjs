@@ -1,3 +1,4 @@
+import { withVoiceOutput } from "./lib/voice-outputs.mjs";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -29,6 +30,7 @@ import {
   getCnRun,
   getVoiceScriptRun,
   getProduction,
+  configureVoiceOutputs,
   hasProduction,
   productionInputStory,
   productionPaths,
@@ -495,11 +497,17 @@ async function handleApi(request, response, parsedUrl) {
           skipped: skippedLine,
           status: skippedLine ? "SKIPPED" : String(task?.status ?? "NOT_CREATED"),
           audioReady,
-          audioUrl: audioReady ? `${pathname}?audio=${index}&token=${encodeURIComponent(String(task.downloadedTaskId || task.taskId || "audio"))}` : null,
+          audioUrl: audioReady ? `${pathname}?voiceOutput=${paths.voiceProvider}&audio=${index}&token=${encodeURIComponent(String(task.downloadedTaskId || task.taskId || "audio"))}` : null,
           error: String(task?.errorMessage ?? ""),
         };
       }),
     });
+    return true;
+  }
+  match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/voice-outputs$/u);
+  if (request.method === "PATCH" && match) {
+    if (listJobs(match[0]).some(job => job.status === "running")) throw new Error("请等待当前任务结束后再切换配音产物");
+    sendJson(response, 200, { production: configureVoiceOutputs(match[0], await readBody(request)) });
     return true;
   }
   match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production$/u);
@@ -1197,7 +1205,7 @@ const server = http.createServer(async (request, response) => {
   try {
     const parsedUrl = new URL(request.url, `http://${host}:${port}`);
     if (parsedUrl.pathname.startsWith("/api/")) {
-      const handled = await handleApi(request, response, parsedUrl);
+      const handled = await withVoiceOutput(parsedUrl.searchParams.get("voiceOutput"), () => handleApi(request, response, parsedUrl));
       if (!handled) sendJson(response, 404, { error: "not-found" });
       return;
     }

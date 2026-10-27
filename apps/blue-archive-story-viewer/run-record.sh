@@ -107,9 +107,11 @@ fi
 node "$PROJECT_DIR/tools/create-story/validate-recording-selections.mjs" "${VALIDATE_ARGS[@]}"
 
 # 编译 ba-story-player 确保底层文件的修改生效
-echo "Rebuilding ba-story-player..."
-cd "$ROOT_DIR/lib/ba-story-player"
-pnpm build
+if [ "${BA_SKIP_PLAYER_BUILD:-0}" != "1" ]; then
+  echo "Rebuilding ba-story-player..."
+  cd "$ROOT_DIR/lib/ba-story-player"
+  pnpm build
+fi
 
 echo "Setting up standalone recording project..."
 cd "$PROJECT_DIR"

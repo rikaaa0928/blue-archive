@@ -42,8 +42,8 @@
           <input v-model.trim="voiceModel" placeholder="gemini-3.7-flash" @change="rememberModels" />
           <small>用于日语配音稿的情感标注。</small>
         </label>
-        <div class="batch-model-config"><label>TTS 服务<select v-model="ttsProvider"><option value="zerotts">ZeroTTS</option><option value="gufo">GUFO</option></select></label>
-          <template v-if="ttsProvider === 'gufo'">
+        <div class="batch-model-config"><div class="tts-provider-selection"><b>生成配音</b><label><input v-model="ttsProviders" type="checkbox" value="zerotts" /> ZeroTTS</label><label><input v-model="ttsProviders" type="checkbox" value="gufo" /> GUFO</label><small>双选时 TTS 与上传并发，录制串行输出两份</small></div>
+          <template v-if="ttsProviders.includes('gufo')">
             <label>GUFO API 地址<input v-model.trim="gufoUrl" placeholder="http://192.168.0.121:8080/v1" /></label>
             <label>GUFO 模型<input v-model.trim="gufoModel" placeholder="fish-drama-3" /></label>
           </template>
@@ -109,14 +109,19 @@ const error = ref("");
 const selectionMode = ref("first");
 const firstCount = ref(3);
 const customIds = ref(new Set());
-const ttsProvider = ref(localStorage.getItem("story-workbench-tts-provider") === "gufo" ? "gufo" : "zerotts");
+function initialTtsProviders() {
+  try { const value = JSON.parse(localStorage.getItem("story-workbench-tts-providers") || "null"); if (Array.isArray(value) && value.length && value.every(item => ["zerotts", "gufo"].includes(item))) return value; } catch {}
+  return [localStorage.getItem("story-workbench-tts-provider") === "gufo" ? "gufo" : "zerotts"];
+}
+const ttsProviders = ref<string[]>(initialTtsProviders());
 const gufoUrl = ref(localStorage.getItem("story-workbench-gufo-url") || "http://192.168.0.121:8080/v1");
 const gufoModel = ref(localStorage.getItem("story-workbench-gufo-model") || "fish-drama-3");
 function ttsOptions() {
-  localStorage.setItem("story-workbench-tts-provider", ttsProvider.value);
+  if (!ttsProviders.value.length) throw new Error("至少选择一种配音服务");
+  localStorage.setItem("story-workbench-tts-providers", JSON.stringify(ttsProviders.value));
   localStorage.setItem("story-workbench-gufo-url", gufoUrl.value);
   localStorage.setItem("story-workbench-gufo-model", gufoModel.value);
-  return { ttsProvider: ttsProvider.value, gufoUrl: gufoUrl.value, gufoModel: gufoModel.value };
+  return { ttsProviders: [...ttsProviders.value], gufoUrl: gufoUrl.value, gufoModel: gufoModel.value };
 }
 const cnModel = ref((localStorage.getItem("story-workbench-cn-llm-model") === "gemini-3.1-pro-preview" ? "gemini-4-argon" : localStorage.getItem("story-workbench-cn-llm-model")) || "gemini-4-argon");
 const voiceModel = ref(localStorage.getItem("story-workbench-voice-script-llm-model") ||

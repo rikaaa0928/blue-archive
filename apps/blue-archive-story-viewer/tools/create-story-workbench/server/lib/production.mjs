@@ -1,3 +1,4 @@
+import { scopeVoiceOutputPaths, saveVoiceOutputSelection, withVoiceOutput, hasVoiceOutputContext } from "./voice-outputs.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -33,7 +34,7 @@ function pathsFor(identityOrId) {
     workspace.activeVersionId,
     "production",
   );
-  return {
+  return scopeVoiceOutputPaths({
     workspace,
     root,
     state: path.join(root, "state.json"),
@@ -63,7 +64,7 @@ function pathsFor(identityOrId) {
     branchEdits: path.join(root, "branch-edits"),
     recording: path.join(root, "recording.json"),
     eventIndex: path.join(root, "event-index.json"),
-  };
+  });
 }
 
 function ensureProduction(identityOrId) {
@@ -543,7 +544,24 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
       VoiceJp: String(unit.VoiceJp ?? ""),
     }));
   }
+  result.voiceOutput = { provider: paths.voiceProvider, ...paths.voiceSelection };
+  if (!hasVoiceOutputContext()) {
+    result.voice.outputs = Object.fromEntries(paths.voiceSelection.providers.map(provider => {
+      const item = withVoiceOutput(provider, () => getProduction(identityOrId, { includeStory: false, includeHistory: false }));
+      return [provider, { tts: item.voice.tts, assembly: item.assembly, recording: item.recording, preview: item.preview }];
+    }));
+    const outputs = Object.values(result.voice.outputs);
+    result.voice.tts.allReady = outputs.every(item => item.tts.voiceStoryReady);
+    result.assembly.allCurrent = outputs.every(item => item.assembly.current);
+    result.recording.allCurrent = outputs.every(item => item.recording.current);
+  }
   return result;
+}
+
+export function configureVoiceOutputs(identityOrId, patch) {
+  const paths = ensureProduction(identityOrId);
+  saveVoiceOutputSelection(paths.sharedRoot, patch);
+  return getProduction(identityOrId, { includeStory: false });
 }
 
 export function recordCnGeneration(identityOrId, story, result, options = {}) {
@@ -997,6 +1015,13 @@ export function writeReferenceArtifact(identityOrId, selections, metadata = {}) 
 }
 
 export function buildProductionStory(identityOrId) {
+  if (!hasVoiceOutputContext()) {
+    const paths = ensureProduction(identityOrId);
+    for (const provider of paths.voiceSelection.providers) withVoiceOutput(provider, () => {
+      if (!getProduction(identityOrId, { includeStory: false, includeHistory: false }).assembly.current) buildProductionStory(identityOrId);
+    });
+    return getProduction(identityOrId, { includeStory: false });
+  }
   const paths = ensureProduction(identityOrId);
   const production = getProduction(identityOrId, { includeStory: false, includeHistory: false });
   if (!production.cn.ready) throw new Error("Approve the overall CN result first");
@@ -1015,6 +1040,7 @@ export function buildProductionStory(identityOrId) {
   story.content.forEach((unit, index) => {
     if (skipped.has(index)) unit.VoiceJp = "";
   });
+  story.voiceProvider = paths.voiceProvider;
   const inputs = {
     base: production.base.digest,
     cn: production.cn.digest,
@@ -1043,6 +1069,12 @@ export function productionInputStory(identityOrId, { includeCn = true, includeSc
   if (includeScript) mergeRowsIntoStory(story, readJson(paths.script).rows, "TextJpVoice");
   for (const index of silentSpeakerIndices(story, readJson(paths.speakers).items)) {
     story.content[index].VoiceJp = "";
+  }
+  if (paths.isolatedVoiceOutput) {
+    const baseline = readState(paths).base.baseline;
+    if (baseline?.adopted) for (const index of baseline.preservedVoiceIndices || []) {
+      if (story.content[index]) story.content[index].VoiceJp = "";
+    }
   }
   return story;
 }

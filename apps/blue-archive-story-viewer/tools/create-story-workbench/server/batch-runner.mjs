@@ -9,6 +9,7 @@ import {
   approveVoiceScript,
   buildProductionStory,
   getProduction,
+  configureVoiceOutputs,
   hasProduction,
   updateSpeakerResolution,
 } from "./lib/production.mjs";
@@ -49,8 +50,8 @@ export function nextBatchStep(state, production = null, mode = "review") {
     return { gate: "production-prerequisites-complete", label: "两条线路前置任务已完成" };
   }
   if (!production.voice.references.ready) return { action: "production-reference-prepare" };
-  if (!production.voice.tts.voiceStoryReady) return { action: "production-tts" };
-  if (!production.assembly.current) return { action: "production-assemble" };
+  if (!(production.voice.tts.allReady ?? production.voice.tts.voiceStoryReady)) return { action: "production-tts" };
+  if (!(production.assembly.allCurrent ?? production.assembly.current)) return { action: "production-assemble" };
   if (production.assembly.inspection.errors.length) {
     return {
       gate: "production-structure-error",
@@ -66,7 +67,7 @@ export function nextBatchStep(state, production = null, mode = "review") {
       label: `${anonymousNpcs.length} 处问号 NPC 尚未确认身份；配音已生成上传，跳过自动录制，等待人工处理`,
     };
   }
-  if (!production.recording.current) return { action: "production-record" };
+  if (!(production.recording.allCurrent ?? production.recording.current)) return { action: "production-record" };
   return { gate: "production-recording-complete", label: "录制与完整性验收已完成" };
 }
 
@@ -166,6 +167,9 @@ async function main() {
       const running = listJobs(workspace.id).find(job => job.status === "running" && job.pid !== process.pid);
       if (running) throw new Error(`已有任务正在运行：${running.action}`);
       for (;;) {
+        if (hasProduction(workspace.id) && (batch.params?.tts?.ttsProviders || batch.params?.tts?.ttsProvider)) {
+          configureVoiceOutputs(workspace.id, { providers: batch.params.tts.ttsProviders || [batch.params.tts.ttsProvider] });
+        }
         const step = nextBatchStep(
           reconcileWorkspace(workspace.id),
           hasProduction(workspace.id)

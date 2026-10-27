@@ -278,12 +278,15 @@
         <section class="stage-card">
           <div class="stage-heading"><div><p class="eyebrow">TTS & R2</p><h2>生成、试听与上传</h2></div></div>
           <p class="stage-description">保存参考音选择后，点击下方按钮重新上传该角色的参考音并增量生成相关语音。ZeroTTS 会更新远端参考音；GUFO 直接使用已选择的参考音克隆，匿名 NPC 使用服务默认音色。未改角色的语音继续复用。</p>
-          <label>TTS 服务<select v-model="ttsProvider"><option value="zerotts">ZeroTTS</option><option value="gufo">GUFO</option></select></label>
-          <template v-if="ttsProvider === 'gufo'">
+          <div class="tts-provider-selection"><b>生成配音</b><label><input v-model="ttsProviders" type="checkbox" value="zerotts" :disabled="busy" /> ZeroTTS</label><label><input v-model="ttsProviders" type="checkbox" value="gufo" :disabled="busy" /> GUFO</label><small>可选一种或两种；TTS 与上传并发，录制串行输出两份。</small></div>
+          <template v-if="ttsProviders.includes('gufo')">
             <label>GUFO API 地址<input v-model.trim="gufoUrl" placeholder="http://192.168.0.121:8080/v1" /></label>
             <label>GUFO 模型<input v-model.trim="gufoModel" placeholder="fish-drama-3" /></label>
           </template>
-          <button class="primary" :disabled="!voicePrerequisitesReady || busy" @click="run('production-tts', ttsOptions())">增量生成并上传语音</button>
+          <button class="ghost" :disabled="!ttsProviders.length || busy" @click="mutate('/voice-outputs', 'PATCH', { providers: ttsProviders })">应用配音选择</button>
+          <button class="primary" :disabled="!ttsProviders.length || !voicePrerequisitesReady || busy" @click="run('production-tts', ttsOptions())">增量生成并上传所选配音</button>
+          <div class="voice-output-status"><span v-for="(output, provider) in production.voice.outputs" :key="provider" :class="['badge', output.tts.voiceStoryReady ? 'completed' : 'ready']">{{ provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}：{{ output.tts.completed }}/{{ output.tts.total }} 条 · {{ output.tts.voiceStoryReady ? '已上传' : '待生成或已过期' }} · {{ output.recording.current ? '视频已生成' : '视频待生成' }}</span></div>
+          <label>试听产物<select :value="production.voiceOutput.provider" :disabled="busy" @change="selectVoiceOutput($event.target.value)"><option v-for="provider in production.voiceOutput.providers" :key="provider" :value="provider">{{ provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}</option></select></label>
           <span v-if="production.voice.tts.exists" :class="['badge', production.voice.tts.current ? 'completed' : 'ready']">{{ production.voice.tts.completed }}/{{ production.voice.tts.total }} 条完成{{ production.voice.tts.current ? '' : ' · 上游已改动' }}</span>
           <div v-if="ttsLines.length" class="tts-audio-list production-audio-list">
             <article v-for="line in ttsLines" :key="line.index" :class="{ skipped: line.skipped, failed: line.status === 'FAILED' }">
@@ -303,7 +306,8 @@
         <div class="final-readiness">
           <span :class="{ yes: production.cn.ready }">简中字幕</span><span :class="{ yes: production.voice.speakers.ready }">说话人</span><span :class="{ yes: production.voice.references.ready }">参考音</span><span :class="{ yes: production.voice.script.ready }">配音稿</span>
         </div>
-        <button class="primary" :disabled="!assemblyReady" @click="assemble">重新装配当前产物</button>
+        <label>预览配音<select :value="production.voiceOutput.provider" :disabled="busy" @change="selectVoiceOutput($event.target.value)"><option v-for="provider in production.voiceOutput.providers" :key="provider" :value="provider">{{ provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}</option></select></label>
+        <button class="primary" :disabled="!assemblyReady" @click="assemble">装配所选配音产物</button>
         <div v-if="production.assembly.current" class="final-review-grid">
           <section>
             <div v-if="production.assembly.inspection.errors.length" class="notice error"><b>结构检查失败</b><span>{{ production.assembly.inspection.errors.join('；') }}</span></div>
@@ -340,7 +344,7 @@
             <p v-if="canvasRecording" class="muted">确认静止时复用画面，存在动态资源或动画时逐帧生成。关闭静态帧合并可使用固定60fps。包含选择项、自动点击动画及弹出图片，素材超分后缓存。嵌入视频暂不支持，会在开始渲染前提示，可关闭开关使用原方式。</p>
             <div class="final-preview-actions">
               <button class="ghost" :disabled="busy" @click="run('production-base-assets')">检查并同步底库资源 (R2)</button>
-              <button class="primary" :disabled="!finalRecordingReady || busy" @click="run('production-record', { subtitle: 'cn', recordingMode: canvasRecording ? 'canvas' : 'realtime', adaptiveFrames: canvasRecording && adaptiveFrames, encoderBackend, encoderQueue })">{{ production.recording.current ? '重新生成预览视频' : '生成预览视频' }}</button>
+              <button class="primary" :disabled="!finalRecordingReady || busy" @click="run('production-record', { subtitle: 'cn', recordingMode: canvasRecording ? 'canvas' : 'realtime', adaptiveFrames: canvasRecording && adaptiveFrames, encoderBackend, encoderQueue, force: production.recording.allCurrent ?? production.recording.current })">{{ (production.recording.allCurrent ?? production.recording.current) ? '重新生成' : '生成' }}所选配音视频（{{ production.voiceOutput.providers.length }} 份）</button>
               <button v-if="production.recording.current && !production.preview.complete" class="accept" :disabled="busy" @click="completePreview">确认视频预览通过</button>
               <span v-if="production.preview.complete" class="completed-copy">✓ 当前视频已人工确认</span>
             </div>
@@ -381,14 +385,18 @@ const emit = defineEmits(["run", "error", "navigate", "changed", "open-cover-stu
 const exists = ref(false); const production = ref(null); const loaded = ref(false); const loading = ref(false);
 const sourceCheck = ref<any>(null); const selectedSourceMode = ref(props.status?.workspace?.versions?.find(version => version.active)?.sourceMode || "auto");
 const legacyModel = localStorage.getItem("story-workbench-llm-model") || "gemini-3.7-flash";
-const ttsProvider = ref(localStorage.getItem("story-workbench-tts-provider") === "gufo" ? "gufo" : "zerotts");
+function initialTtsProviders() {
+  try { const value = JSON.parse(localStorage.getItem("story-workbench-tts-providers") || "null"); if (Array.isArray(value) && value.length && value.every(item => ["zerotts", "gufo"].includes(item))) return value; } catch {}
+  return [localStorage.getItem("story-workbench-tts-provider") === "gufo" ? "gufo" : "zerotts"];
+}
+const ttsProviders = ref<string[]>(initialTtsProviders());
 const gufoUrl = ref(localStorage.getItem("story-workbench-gufo-url") || "http://192.168.0.121:8080/v1");
 const gufoModel = ref(localStorage.getItem("story-workbench-gufo-model") || "fish-drama-3");
 function ttsOptions() {
-  localStorage.setItem("story-workbench-tts-provider", ttsProvider.value);
+  localStorage.setItem("story-workbench-tts-providers", JSON.stringify(ttsProviders.value));
   localStorage.setItem("story-workbench-gufo-url", gufoUrl.value);
   localStorage.setItem("story-workbench-gufo-model", gufoModel.value);
-  return { ttsProvider: ttsProvider.value, gufoUrl: gufoUrl.value, gufoModel: gufoModel.value };
+  return { ttsProviders: [...ttsProviders.value], gufoUrl: gufoUrl.value, gufoModel: gufoModel.value };
 }
 const cnModel = ref((localStorage.getItem("story-workbench-cn-llm-model") === "gemini-3.1-pro-preview" ? "gemini-4-argon" : localStorage.getItem("story-workbench-cn-llm-model")) || "gemini-4-argon");
 const scriptModel = ref(localStorage.getItem("story-workbench-voice-script-llm-model") || legacyModel);
@@ -427,7 +435,7 @@ async function checkSourceAvailability() {
     if (res.ok) sourceCheck.value = payload.availability;
   } catch { sourceCheck.value = null; }
 }
-async function load() { if (!props.workspaceId) return; loading.value = true; try { const payload = await api(""); exists.value = payload.exists; production.value = payload.production; if (!exists.value) await checkSourceAvailability(); syncDrafts(); await syncSelectedCnRun(); await syncSelectedScriptRun(); if (production.value?.voice.tts.exists) await loadTtsLines(); else ttsLines.value = []; if (props.section === "production-voice" && production.value?.voice.speakers.scannedAt) await loadSpeakerContextStory(); loaded.value = true; } catch (cause) { emit("error", cause); } finally { loading.value = false; } }
+async function load() { if (!props.workspaceId) return; loading.value = true; try { const payload = await api(""); exists.value = payload.exists; production.value = payload.production; if (production.value?.voiceOutput) ttsProviders.value = [...production.value.voiceOutput.providers]; if (!exists.value) await checkSourceAvailability(); syncDrafts(); await syncSelectedCnRun(); await syncSelectedScriptRun(); if (production.value?.voice.tts.exists) await loadTtsLines(); else ttsLines.value = []; if (props.section === "production-voice" && production.value?.voice.speakers.scannedAt) await loadSpeakerContextStory(); loaded.value = true; } catch (cause) { emit("error", cause); } finally { loading.value = false; } }
 async function loadTtsLines() { const payload = await api("/tts/lines"); ttsLines.value = payload.lines; }
 async function loadSpeakerContextStory() { if (speakerContextStory.value) return; speakerContextStory.value = (await api("/context-story")).story; }
 function syncDrafts() { if (!production.value) return; cnDraft.value = Object.fromEntries(production.value.story.map(row => [row.index, row.TextCn])); scriptDraft.value = Object.fromEntries(production.value.story.map(row => [row.index, row.TextJpVoice])); speakerDraft.value = Object.fromEntries(production.value.voice.speakers.items.map(item => [item.stableKey, { type: item.resolution?.type || (item.reason === "collective-speaker" ? "collective" : "character"), stableKey: item.resolution?.stableKey || "", characterName: item.resolution?.characterName || "", membersText: (item.resolution?.members || []).join(", ") }])); const first = humanSpeakers.value[0]; if (first && !activeSpeakerKey.value) { activeSpeakerKey.value = first.stableKey; activeSpeakerIndex.value = speakerIndices(first)[0] ?? null; speakerOccurrenceSelection.value[first.stableKey] = activeSpeakerIndex.value; } }
@@ -534,18 +542,19 @@ async function saveReference() { const stableKey = activeReferenceSpeaker.value;
 const skippedSet = computed(() => new Set(production.value?.voice.script.effectiveSkippedIndices || []));
 function toggleSkip(index, skipped) { mutate("/voice-script/skip", "POST", { index, skipped }); }
 async function assemble() { await mutate("/assemble", "POST", {}); }
-const finalRecordingReady = computed(() => Boolean(production.value?.assembly.current && !production.value.assembly.inspection.errors.length));
-const recordingVideoUrl = computed(() => `/api/workspaces/${encodeURIComponent(props.workspaceId)}/production/recording/video?v=${encodeURIComponent(production.value?.recording.completedAt || '')}`);
+const finalRecordingReady = computed(() => Boolean((production.value?.assembly.allCurrent ?? production.value?.assembly.current) && Object.values(production.value?.voice.outputs || {}).every((output: any) => !output.assembly.inspection.errors.length)));
+const recordingVideoUrl = computed(() => `/api/workspaces/${encodeURIComponent(props.workspaceId)}/production/recording/video?voiceOutput=${production.value?.voiceOutput.provider}&v=${encodeURIComponent(production.value?.recording.completedAt || '')}`);
 async function revealRecording() { try { await api("/recording/reveal", { method: "POST", body: "{}" }); } catch (cause) { emit("error", cause); } }
 function setDefaultBranch(index, selectionGroup) { mutate("/branches", "PATCH", { defaultSelectionGroups: { [index]: selectionGroup } }); }
 function completePreview() { mutate("/preview/complete", "POST", {}); }
+async function selectVoiceOutput(provider) { await mutate("/voice-outputs", "PATCH", { activeProvider: provider }); }
 async function materializeStory() { if (!window.confirm("将当前装配生成到 public/story，作为播放器和录制输入，确认继续？")) return; await mutate("/formal-story", "POST", { confirmed: true }); }
 const cnStateLabel = computed(() => production.value?.cn.ready ? (production.value.cn.approvalSource === "existing-viewer-baseline" ? "已采用存量基线" : "整体通过，可随时微调") : !production.value?.cn.generationCount ? "等待 LLM" : "等待整体审查");
 const speakerStateLabel = computed(() => !production.value?.voice.speakers.scannedAt ? "尚未扫描" : production.value.voice.speakers.ready ? "自动确认完成" : `${production.value.voice.speakers.unresolvedCount} 个例外待处理`);
 const scriptStateLabel = computed(() => production.value?.voice.script.ready ? (production.value.voice.script.approvalSource === "existing-viewer-baseline" ? "已采用存量基线" : "整体通过，可随时微调") : !production.value?.voice.script.generationCount ? "等待生成" : "等待整体审查");
 const voicePrerequisitesReady = computed(() => production.value?.voice.speakers.ready && production.value?.voice.references.ready && production.value?.voice.script.ready);
 const voiceStateLabel = computed(() => voicePrerequisitesReady.value ? "前置任务已完成" : [speakerStateLabel.value, scriptStateLabel.value].join(" · "));
-const assemblyReady = computed(() => production.value?.cn.ready && voicePrerequisitesReady.value && production.value?.voice.tts.voiceStoryReady);
+const assemblyReady = computed(() => production.value?.cn.ready && voicePrerequisitesReady.value && (production.value?.voice.tts.allReady ?? production.value?.voice.tts.voiceStoryReady));
 const isEventStory = computed(() => props.status?.workspace?.identity?.type === "event");
 const isMainStory = computed(() => props.status?.workspace?.identity?.type === "main");
 function shortDigest(value) { return String(value || "").replace("sha256:", "").slice(0, 10); } function formatTime(value) { return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : ""; }

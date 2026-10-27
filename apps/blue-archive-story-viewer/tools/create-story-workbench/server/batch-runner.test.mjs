@@ -183,3 +183,10 @@ test("named NPCs and manually identified question-mark speakers still record", (
     type: "collective", members: ["사오리", "아즈사"],
   }), "complete"), { action: "production-record" });
 });
+
+test('dual output batches wait for both TTS, assemblies and recordings rather than just the active backend', () => {
+  const current = completeProductionWithSpeaker('test', { type: 'character', stableKey: 'test' });
+  assert.deepEqual(nextBatchStep(state(), { ...current, voice: { ...current.voice, tts: { voiceStoryReady: true, allReady: false } } }, 'complete'), { action: 'production-tts' });
+  assert.deepEqual(nextBatchStep(state(), { ...current, assembly: { ...current.assembly, current: true, allCurrent: false } }, 'complete'), { action: 'production-assemble' });
+  assert.deepEqual(nextBatchStep(state(), { ...current, recording: { current: true, allCurrent: false } }, 'complete'), { action: 'production-record' });
+});

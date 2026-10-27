@@ -1,7 +1,8 @@
-import { spawnSync } from "node:child_process";
+import { enterVoiceOutput, withVoiceOutput, hasVoiceOutputContext, runVoiceOutputOperations } from "./lib/voice-outputs.mjs";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   getPlayerCharacterId,
@@ -67,6 +68,7 @@ import { buildCollectiveVoiceConfig } from "./lib/reviews.mjs";
 import { reconcileWorkspace } from "./lib/reconcile.mjs";
 import {
   getProduction,
+  configureVoiceOutputs,
   initializeProduction,
   productionInputStory,
   productionPaths,
@@ -319,6 +321,7 @@ export function productionTtsIndices(production, story) {
   ]);
   return productionVoiceIndices(story).filter(index => {
     if (excluded.has(index)) return false;
+    if (production.voiceOutput && production.voiceOutput.provider !== production.voiceOutput.legacyProvider) return true;
     if (!preserved.has(index)) return true;
     const sourceSpeaker = parseScenarioScriptSpeakers(story.content[index]).dialogueSpeaker;
     if (regenerateSpeakers.has(sourceSpeaker)) return true;
@@ -661,6 +664,12 @@ export function prepareProductionVoiceInput(workspace, { requireScript = true } 
   }
   const story = productionInputStory(workspace.id, { includeCn: true, includeScript: true });
   const items = production.voice.speakers.items;
+  if (productionPaths(workspace.id).isolatedVoiceOutput && production.base.baseline?.adopted) {
+    const missing = productionTtsIndices(production, story).filter(index => !items.some(item =>
+      item.resolution && item.storyIndices?.includes(index)));
+    if (missing.length) throw new Error(`新增 ${productionPaths(workspace.id).voiceProvider} 配音需要覆盖继承语音的说话人：请切换到该后端，重新扫描说话人并准备参考音（${missing.length} 行）`);
+  }
+
   for (const index of production.voice.script.speakerSkippedIndices) {
     story.content[index].TextJpVoice = "";
     story.content[index].VoiceJp = "";
@@ -778,8 +787,9 @@ function runProductionTts(workspace, stage, params = {}) {
     "--manifest", paths.ttsManifest,
     "--collective-config", paths.ttsSpeakerConfig,
     "--reference-selection", paths.ttsReferenceSelections,
-    ...ttsProviderArguments(params, readJson(paths.ttsManifest, {})),
+    ...ttsProviderArguments({ ...params, ttsProvider: paths.voiceProvider }, readJson(paths.ttsManifest, {})),
   ];
+  if (paths.isolatedVoiceOutput) args.push("--local-file-root", path.join(paths.ttsRoot, "audio"));
   if (workspace.identity.directoryId) args.push("--directory-id", workspace.identity.directoryId);
   if (production.voice.script.effectiveSkippedIndices.length) {
     args.push("--skip-indices", production.voice.script.effectiveSkippedIndices.join(","));
@@ -823,7 +833,7 @@ export function productionReferencePrepare(workspace) {
   return { stage: "production-reference-prepare", downloaded, speakers: Object.keys(selections).length };
 }
 
-export function productionTts(workspace, params = {}) {
+function productionTtsOne(workspace, params = {}) {
   const current = getProduction(workspace.id, { includeStory: false, includeHistory: false });
   const canonicalInput = productionInputStory(workspace.id, { includeCn: true, includeScript: true });
   if (!productionTtsIndices(current, canonicalInput).length) {
@@ -857,6 +867,10 @@ export function productionTts(workspace, params = {}) {
     "--output", publishedTransformed,
     "--manifest", paths.ttsManifest,
   ];
+  if (paths.isolatedVoiceOutput) publishArgs.push(
+    "--local-file-root", path.join(paths.ttsRoot, "audio"),
+    "--key-prefix", `${process.env.R2_KEY_PREFIX || "ba-story-viewer"}/voice-outputs/${workspace.identity.type}/${workspace.identity.storyId}/${workspace.activeVersionId}/${paths.voiceProvider}`,
+  );
   if (workspace.identity.directoryId) publishArgs.push("--directory-id", workspace.identity.directoryId);
   if (production.voice.script.effectiveSkippedIndices.length) {
     publishArgs.push("--skip-indices", production.voice.script.effectiveSkippedIndices.join(","));
@@ -887,6 +901,43 @@ export function productionTts(workspace, params = {}) {
     outputStoryPath: paths.ttsOutputStory,
     voicedRows: canonical.content.filter(unit => String(unit.VoiceJp ?? "").trim()).length,
   };
+}
+
+function runVoiceOutputChild(workspace, action, provider, params, jobDirectory) {
+  const directory = path.join(jobDirectory, provider);
+  fs.mkdirSync(directory, { recursive: true });
+  const paramsPath = path.join(directory, "params.json");
+  writeJsonAtomic(paramsPath, { ...params, voiceOutput: provider, ttsProvider: provider });
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), workspace.id, action, paramsPath, directory], {
+      cwd: appRoot, env: process.env, stdio: ["ignore", "pipe", "pipe"],
+    });
+    for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => process.stdout.write(`[${provider}] ${chunk}`));
+    child.on("error", reject);
+    child.on("close", code => code === 0 ? resolve(readJson(path.join(directory, "stage-result.json"), {})) : reject(new Error(`${action} exited ${code}`)));
+  });
+}
+
+export function productionTts(workspace, params = {}, jobDirectory) {
+  if (hasVoiceOutputContext()) return productionTtsOne(workspace, params);
+  if (params.ttsProviders || params.ttsProvider) configureVoiceOutputs(workspace.id, { providers: params.ttsProviders || [params.ttsProvider] });
+  const paths = productionPaths(workspace.id);
+  const providers = paths.voiceSelection.providers;
+  if (providers.length === 1) return withVoiceOutput(providers[0], () => productionTtsOne(workspace, params));
+  return runVoiceOutputOperations(providers, provider => runVoiceOutputChild(workspace, "production-tts-provider", provider, params, jobDirectory));
+}
+
+async function productionRecord(workspace, params, jobDirectory) {
+  const paths = productionPaths(workspace.id);
+  const providers = paths.voiceSelection.providers;
+  if (providers.length === 1) return withVoiceOutput(providers[0], () => productionRecordOne(workspace, params));
+  // Record each voice output in order and reuse the player built once for this run.
+  run("pnpm", ["build"], { cwd: path.resolve(appRoot, "../../lib/ba-story-player") });
+  return runVoiceOutputOperations(providers, provider => {
+    const existing = getProduction(workspace.id, { includeStory: false, includeHistory: false }).recording;
+    if (existing.current && !params.force) return { reused: true, output: existing.output };
+    return runVoiceOutputChild(workspace, "production-record-provider", provider, { ...params, skipPlayerBuild: true }, jobDirectory);
+  }, { parallel: false });
 }
 
 function tts(workspace, params, jobDirectory) {
@@ -1183,7 +1234,9 @@ function recordStory(workspace, params) {
   }
   run(process.execPath, preselectionArguments);
   if (params.headed) args.push("--no-headless");
-  run(path.join(appRoot, "run-record.sh"), args);
+  run(path.join(appRoot, "run-record.sh"), args, {
+    env: { ...process.env, ...(params.skipPlayerBuild ? { BA_SKIP_PLAYER_BUILD: "1" } : {}) },
+  });
   const resolved = resolveRecordOutputPath(args[0], {
     subtitleLanguage: params.subtitle || "cn",
     appRoot,
@@ -1237,7 +1290,7 @@ function productionBaseAssets(workspace, params = {}) {
   };
 }
 
-function productionRecord(workspace, params) {
+function productionRecordOne(workspace, params) {
   params = { ...params, recordingMode: params.recordingMode ?? "canvas" };
   const modeArguments = recordingModeArguments(params);
   const production = validateProductionPreviewBranches(workspace.id);
@@ -1290,7 +1343,7 @@ function productionRecord(workspace, params) {
     fs.copyFileSync(output, temporaryPreviewOutput);
   }
   fs.renameSync(temporaryPreviewOutput, previewOutput);
-  const nextEpisodeCover = registerNextEpisodeCover(workspace.identity, output);
+  const nextEpisodeCover = paths.voiceProvider === paths.voiceSelection.providers[0] ? registerNextEpisodeCover(workspace.identity, output) : null;
   const previousRecordingMode = readJson(paths.recording, {})?.recordingMode ?? 'realtime';
   if (params.recordingMode === 'canvas' || previousRecordingMode === 'canvas') {
     fs.rmSync(paths.preview, { force: true }); // A changed render requires a fresh visual approval.
@@ -1432,6 +1485,7 @@ async function main() {
   }
   const workspace = loadWorkspace(workspaceId);
   const params = readJson(paramsPath, {});
+  if (params.voiceOutput) enterVoiceOutput(params.voiceOutput);
   let result;
   switch (action) {
     case "production-prepare": result = await productionPrepare(workspace, params, jobDirectory); break;
@@ -1441,9 +1495,11 @@ async function main() {
       result = productionVoiceScriptGenerate(workspace, params, jobDirectory);
       break;
     case "production-reference-prepare": result = productionReferencePrepare(workspace); break;
-    case "production-tts": result = productionTts(workspace, params); break;
+    case "production-tts": result = await productionTts(workspace, params, jobDirectory); break;
+    case "production-tts-provider": result = productionTtsOne(workspace, params); break;
     case "production-base-assets": result = productionBaseAssets(workspace, params); break;
-    case "production-record": result = productionRecord(workspace, params); break;
+    case "production-record": result = await productionRecord(workspace, params, jobDirectory); break;
+    case "production-record-provider": result = productionRecordOne(workspace, params); break;
     case "production-cover-generate": result = productionCoverGenerate(workspace, params, jobDirectory); break;
     case "production-event-index": result = productionEventIndex(workspace, params); break;
     case "raw-import": result = await rawImport(workspace, params, jobDirectory); break;

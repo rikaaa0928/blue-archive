@@ -95,7 +95,9 @@ export function resolveRecordOutputPath(
   const subtitleSuffix = subtitleLanguage === 'cn'
     ? ''
     : `_${sanitizeFileName(subtitleLanguage)}`;
-  const fileStem = `${normalizedStory.id}${title ? `-${title}` : ''}${subtitleSuffix}`;
+  const provider = JSON.parse(fs.readFileSync(resolvedStoryFile, 'utf8')).voiceProvider;
+  const providerSuffix = ['zerotts', 'gufo'].includes(provider) ? `-${provider}` : '';
+  const fileStem = `${normalizedStory.id}${title ? `-${title}` : ''}${providerSuffix}${subtitleSuffix}`;
   const directorySegments = [normalizedStory.type];
   if (normalizedStory.directoryId) {
     directorySegments.push(normalizedStory.directoryId);

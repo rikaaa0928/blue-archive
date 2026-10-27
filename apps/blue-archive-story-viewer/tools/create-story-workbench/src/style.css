@@ -119,3 +119,7 @@ h2 { margin-bottom: 0; font-size: 20px; }.eyebrow { margin-bottom: 5px; color: #
 @media (max-width: 1350px) { .cover-series-grid { grid-template-columns: 1fr; }.cover-series-toolbar { grid-template-columns: 1fr 1fr; }.cover-series-toolbar .wide { grid-column: 1 / -1; }.cover-character-versions { grid-template-columns: repeat(2, minmax(0, 1fr)); }.cover-character-versions > div { grid-column: 1 / -1; }.chapter-context-banner { grid-template-columns: 1fr auto; }.chapter-context-banner > b { grid-column: 2; } }
 
 .canvas-recording-toggle { display: flex; align-items: center; gap: 8px; margin-top: 14px; color: #334a67; font-size: 12px; font-weight: 650; }.canvas-recording-toggle input { width: auto; margin: 0; }
+
+.tts-provider-selection, .voice-output-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0; }.tts-provider-selection label { display: inline-flex; align-items: center; gap: 5px; }.tts-provider-selection small { color: #64748b; }
+
+.tts-provider-selection input[type="checkbox"] { width: auto; }

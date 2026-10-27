@@ -115,3 +115,16 @@ test('falls back to the id and keeps language variants separate', t => {
     '12345007_en',
   );
 });
+
+test('provider variants with the same story ID and title have distinct video output names', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'record-provider-output-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const files = ['zerotts', 'gufo'].map(voiceProvider => {
+    const file = path.join(root, `${voiceProvider}.json`);
+    fs.writeFileSync(file, JSON.stringify({ voiceProvider, content: [{ ScriptKr: '#title;1;test', TextCn: '1;标题' }] }));
+    return resolveRecordOutputPath('eventStory/12345005', { storyFile: file, appRoot: root }).relativeBasePath;
+  });
+  assert.match(files[0], /-zerotts$/);
+  assert.match(files[1], /-gufo$/);
+  assert.notEqual(files[0], files[1]);
+});
