@@ -325,26 +325,26 @@
             <video v-if="production.recording.current" :key="recordingVideoUrl" controls preload="metadata" :src="recordingVideoUrl" />
             <div v-else class="player-placeholder">{{ finalRecordingReady ? '可以生成预览视频' : '请先完成装配并修复剧情结构问题' }}</div>
             <div v-if="production.recording.current" class="recording-output">
-              <div><b>录制方式</b><span>{{ production.recording.recordingMode === 'canvas' ? `Canvas · ${production.recording.adaptiveFrames ? '4K · 可变帧率（最高60fps）' : '4K60'} · ${production.recording.videoCodec === 'av1' ? 'AV1' : 'H.265'}` : '原方式' }}</span></div>
+              <div><b>录制方式</b><span>{{ production.recording.recordingMode === 'canvas' ? `Canvas · ${production.recording.adaptiveFrames ? '4K · 可变帧率（最高60fps）' : '4K60'} · ${production.recording.videoCodec === 'av1' ? 'AV1' : 'H.265'}` : '历史录制' }}</span></div>
               <div v-if="production.recording.recordingMode === 'canvas'"><b>编码器</b><span>{{ production.recording.encoderBackend === 'svt-av1' ? 'SVT-AV1' : 'Chrome AV1' }}<template v-if="production.recording.encoderBackend !== 'svt-av1'"> · 缓冲 {{ production.recording.encoderQueue ?? 4 }} 帧</template></span></div>
               <div><b>当前版本视频</b><code>{{ production.recording.output }}</code></div>
               <div v-if="production.recording.sourceOutput"><b>录制脚本原始输出</b><code>{{ production.recording.sourceOutput }}</code></div>
               <a class="ghost small" :href="recordingVideoUrl" target="_blank" rel="noopener">打开视频</a>
               <button class="ghost small" @click="revealRecording">在 Finder 中显示</button>
             </div>
-            <label class="canvas-recording-toggle"><input v-model="canvasRecording" type="checkbox" :disabled="busy" /> 离线录制（默认 · 4K / 最高60fps / Chrome AV1；取消勾选使用实时录制）</label>
-            <label v-if="canvasRecording" class="canvas-recording-toggle"><input v-model="adaptiveFrames" type="checkbox" :disabled="busy" /> 静态帧合并（推荐 · 动态画面最高60fps）</label>
-            <label v-if="canvasRecording" class="canvas-recording-toggle">AV1 编码器
+            <p class="muted">超分辨率离线录制 · 4K / 最高60fps / AV1</p>
+            <label class="canvas-recording-toggle"><input v-model="adaptiveFrames" type="checkbox" :disabled="busy" /> 静态帧合并（推荐 · 动态画面最高60fps）</label>
+            <label class="canvas-recording-toggle">AV1 编码器
               <select v-model="encoderBackend" :disabled="busy"><option value="webcodecs">Chrome AV1（默认）</option><option value="svt-av1">SVT-AV1（实验）</option></select>
             </label>
-            <label v-if="canvasRecording && encoderBackend === 'webcodecs'" class="canvas-recording-toggle">编码缓冲
+            <label v-if="encoderBackend === 'webcodecs'" class="canvas-recording-toggle">编码缓冲
               <select v-model.number="encoderQueue" :disabled="busy"><option :value="4">4 帧（原设置）</option><option :value="12">12 帧（默认）</option><option :value="24">24 帧（更多内存）</option></select>
             </label>
-            <p v-if="canvasRecording && encoderBackend === 'svt-av1'" class="muted">SVT-AV1 使用不同的画质策略，原始帧传输有额外开销；当前 Mac 短片实测较慢，长片建议先使用 Chrome AV1。仍输出 4K、最高60fps、8-bit AV1。</p>
-            <p v-if="canvasRecording" class="muted">确认静止时复用画面，存在动态资源或动画时逐帧生成。关闭静态帧合并可使用固定60fps。包含选择项、自动点击动画及弹出图片，素材超分后缓存。嵌入视频暂不支持，会在开始渲染前提示，可关闭开关使用原方式。</p>
+            <p v-if="encoderBackend === 'svt-av1'" class="muted">SVT-AV1 使用不同的画质策略，原始帧传输有额外开销；当前 Mac 短片实测较慢，长片建议先使用 Chrome AV1。仍输出 4K、最高60fps、8-bit AV1。</p>
+            <p class="muted">确认静止时复用画面，存在动态资源或动画时逐帧生成。关闭静态帧合并可使用固定60fps。包含选择项、自动点击动画及弹出图片，素材超分后缓存。嵌入视频暂不支持，会在开始渲染前提示。</p>
             <div class="final-preview-actions">
               <button class="ghost" :disabled="busy" @click="run('production-base-assets')">检查并同步底库资源 (R2)</button>
-              <button class="primary" :disabled="!finalRecordingReady || busy" @click="run('production-record', { subtitle: 'cn', recordingMode: canvasRecording ? 'canvas' : 'realtime', adaptiveFrames: canvasRecording && adaptiveFrames, encoderBackend, encoderQueue, force: production.recording.allCurrent ?? production.recording.current })">{{ (production.recording.allCurrent ?? production.recording.current) ? '重新生成' : '生成' }}所选配音视频（{{ production.voiceOutput.providers.length }} 份）</button>
+              <button class="primary" :disabled="!finalRecordingReady || busy" @click="run('production-record', { subtitle: 'cn', recordingMode: 'canvas', adaptiveFrames, encoderBackend, encoderQueue, force: production.recording.allCurrent ?? production.recording.current })">{{ (production.recording.allCurrent ?? production.recording.current) ? '重新生成' : '生成' }}所选配音视频（{{ production.voiceOutput.providers.length }} 份）</button>
               <button v-if="production.recording.current && !production.preview.complete" class="accept" :disabled="busy" @click="completePreview">确认视频预览通过</button>
               <span v-if="production.preview.complete" class="completed-copy">✓ 当前视频已人工确认</span>
             </div>
@@ -406,11 +406,9 @@ const selectedCnRunId = ref(""); const selectedCnRun = ref(null); const cnRunLoa
 const selectedScriptRunId = ref(""); const selectedScriptRun = ref(null); const scriptRunLoading = ref(false);
 const cnEditNote = ref(""); const scriptEditNote = ref(""); const referenceOpen = ref(false);
 const ttsLines = ref([]);
-const canvasRecording = ref(true);
 const adaptiveFrames = ref(true);
 const encoderBackend = ref('webcodecs');
 const encoderQueue = ref(12);
-watch(canvasRecording, enabled => { if (enabled) adaptiveFrames.value = true; });
 const activeReferenceSpeaker = ref(""); const referenceDetail = ref(null); const referenceSelected = ref(new Set());
 const speakerContextStory = ref(null); const speakerPlayerIndex = ref(undefined);
 const activeSpeakerKey = ref(""); const activeSpeakerIndex = ref(null); const speakerOccurrenceSelection = ref({});
@@ -559,6 +557,6 @@ const isEventStory = computed(() => props.status?.workspace?.identity?.type === 
 const isMainStory = computed(() => props.status?.workspace?.identity?.type === "main");
 function shortDigest(value) { return String(value || "").replace("sha256:", "").slice(0, 10); } function formatTime(value) { return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : ""; }
 
-watch(() => props.workspaceId, () => { canvasRecording.value = true; adaptiveFrames.value = true; encoderBackend.value = 'webcodecs'; encoderQueue.value = 12; speakerContextStory.value = null; resetSpeakerPlayer(); activeSpeakerKey.value = ""; speakerBatchSelection.value = new Set(); selectedCnRunId.value = ""; selectedCnRun.value = null; selectedScriptRunId.value = ""; selectedScriptRun.value = null; load(); }); watch(() => props.section, next => { if (next !== "production-voice") { resetSpeakerPlayer(); return; } if (production.value?.voice.speakers.scannedAt) loadSpeakerContextStory().catch(cause => emit("error", cause)); }); watch(() => props.latestJob?.status, (next, previous) => { if (next && next !== "running" && previous === "running") load(); });
+watch(() => props.workspaceId, () => { adaptiveFrames.value = true; encoderBackend.value = 'webcodecs'; encoderQueue.value = 12; speakerContextStory.value = null; resetSpeakerPlayer(); activeSpeakerKey.value = ""; speakerBatchSelection.value = new Set(); selectedCnRunId.value = ""; selectedCnRun.value = null; selectedScriptRunId.value = ""; selectedScriptRun.value = null; load(); }); watch(() => props.section, next => { if (next !== "production-voice") { resetSpeakerPlayer(); return; } if (production.value?.voice.speakers.scannedAt) loadSpeakerContextStory().catch(cause => emit("error", cause)); }); watch(() => props.latestJob?.status, (next, previous) => { if (next && next !== "running" && previous === "running") load(); });
 onMounted(load);
 </script>

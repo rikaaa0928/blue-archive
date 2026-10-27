@@ -1223,7 +1223,7 @@ function recordStory(workspace, params) {
     main: "mainStory", mini: "miniStory", other: "otherStory",
   }[workspace.identity.type];
   const recordingStoryPath = `${typePrefix}/${workspace.identity.storyId}`;
-  const args = [recordingStoryPath, `--subtitle=${params.subtitle || "cn"}`];
+  const args = [recordingStoryPath, `--subtitle=${params.subtitle || "cn"}`, ...recordingModeArguments(params)];
   const review1 = getLatestRevisionForStage(workspace.id, "review-1");
   const recordingPreSelections = review1
     ? readJson(review1.resultPath, {}).recordingPreSelections ?? []
@@ -1263,13 +1263,13 @@ function recordStory(workspace, params) {
 
 export function recordingModeArguments(params = {}) {
   const mode = params.recordingMode ?? 'canvas';
-  if (!['realtime', 'canvas'].includes(mode)) throw new Error(`Unsupported recording mode: ${mode}`);
+  if (mode !== 'canvas') throw new Error(`Unsupported recording mode: ${mode}`);
   if (params.adaptiveFrames !== undefined && typeof params.adaptiveFrames !== 'boolean') throw new Error('adaptiveFrames must be boolean');
   const encoderBackend = params.encoderBackend ?? 'webcodecs';
   const encoderQueue = params.encoderQueue ?? 12;
   if (!['webcodecs', 'svt-av1'].includes(encoderBackend)) throw new Error(`Unsupported encoder backend: ${encoderBackend}`);
   if (!Number.isInteger(encoderQueue) || encoderQueue < 4 || encoderQueue > 32) throw new Error('encoderQueue must be an integer from 4 to 32');
-  return mode === 'canvas' ? ['--recording-mode=canvas', `--adaptive-frames=${params.adaptiveFrames !== false}`, `--encoder-backend=${encoderBackend}`, `--encoder-queue=${encoderQueue}`] : ['--recording-mode=realtime'];
+  return ['--recording-mode=canvas', `--adaptive-frames=${params.adaptiveFrames !== false}`, `--encoder-backend=${encoderBackend}`, `--encoder-queue=${encoderQueue}`];
 }
 
 function productionBaseAssets(workspace, params = {}) {
@@ -1318,7 +1318,9 @@ function productionRecordOne(workspace, params) {
     ...modeArguments,
   ];
   if (params.headed) args.push("--no-headless");
-  run(path.join(appRoot, "run-record.sh"), args);
+  run(path.join(appRoot, "run-record.sh"), args, {
+    env: { ...process.env, ...(params.skipPlayerBuild ? { BA_SKIP_PLAYER_BUILD: "1" } : {}) },
+  });
   const resolved = resolveRecordOutputPath(args[0], {
     subtitleLanguage: params.subtitle || "cn",
     appRoot,
@@ -1344,16 +1346,13 @@ function productionRecordOne(workspace, params) {
   }
   fs.renameSync(temporaryPreviewOutput, previewOutput);
   const nextEpisodeCover = paths.voiceProvider === paths.voiceSelection.providers[0] ? registerNextEpisodeCover(workspace.identity, output) : null;
-  const previousRecordingMode = readJson(paths.recording, {})?.recordingMode ?? 'realtime';
-  if (params.recordingMode === 'canvas' || previousRecordingMode === 'canvas') {
-    fs.rmSync(paths.preview, { force: true }); // A changed render requires a fresh visual approval.
-  }
+  fs.rmSync(paths.preview, { force: true }); // A changed render requires a fresh visual approval.
   writeJsonAtomic(paths.recording, {
     schemaVersion: 1,
-    recordingMode: params.recordingMode ?? "realtime",
-    ...(params.recordingMode === "canvas" ? { videoCodec: "av1" } : {}),
-    adaptiveFrames: params.recordingMode === "canvas" && params.adaptiveFrames !== false,
-    ...(params.recordingMode === "canvas" ? { encoderBackend: params.encoderBackend ?? "webcodecs", encoderQueue: params.encoderQueue ?? 12 } : {}),
+    recordingMode: "canvas",
+    videoCodec: "av1",
+    adaptiveFrames: params.adaptiveFrames !== false,
+    encoderBackend: params.encoderBackend ?? "webcodecs", encoderQueue: params.encoderQueue ?? 12,
     nextEpisodeCover,
     completedAt: nowIso(),
     assemblyDigest: production.assembly.manifest.storyDigest,
@@ -1365,10 +1364,10 @@ function productionRecordOne(workspace, params) {
   });
   return {
     stage: "production-record",
-    recordingMode: params.recordingMode ?? "realtime",
-    ...(params.recordingMode === "canvas" ? { videoCodec: "av1" } : {}),
-    adaptiveFrames: params.recordingMode === "canvas" && params.adaptiveFrames !== false,
-    ...(params.recordingMode === "canvas" ? { encoderBackend: params.encoderBackend ?? "webcodecs", encoderQueue: params.encoderQueue ?? 12 } : {}),
+    recordingMode: "canvas",
+    videoCodec: "av1",
+    adaptiveFrames: params.adaptiveFrames !== false,
+    encoderBackend: params.encoderBackend ?? "webcodecs", encoderQueue: params.encoderQueue ?? 12,
     nextEpisodeCover,
     output: previewOutput,
     sourceOutput: output,

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 import { productionTtsIndices } from "./stage-runner.mjs";
 
@@ -19,10 +21,10 @@ test("excludes preserved viewer voice and reviewed no-voice lines from TTS", () 
   assert.deepEqual(productionTtsIndices(production, story), [1]);
 });
 
-test('canvas Chrome AV1 recording is the default and realtime remains explicit', async () => {
+test('only super-resolution canvas AV1 recording is supported', async () => {
   const { recordingModeArguments } = await import('./stage-runner.mjs');
   assert.deepEqual(recordingModeArguments({}), ['--recording-mode=canvas','--adaptive-frames=true','--encoder-backend=webcodecs','--encoder-queue=12']);
-  assert.deepEqual(recordingModeArguments({recordingMode:'realtime'}), ['--recording-mode=realtime']);
+  assert.throws(() => recordingModeArguments({recordingMode:'realtime'}), /Unsupported recording mode/);
   assert.deepEqual(recordingModeArguments({recordingMode:'canvas'}), ['--recording-mode=canvas','--adaptive-frames=true','--encoder-backend=webcodecs','--encoder-queue=12']);
   assert.deepEqual(recordingModeArguments({recordingMode:'canvas',adaptiveFrames:false}), ['--recording-mode=canvas','--adaptive-frames=false','--encoder-backend=webcodecs','--encoder-queue=12']);
   assert.throws(()=>recordingModeArguments({recordingMode:'canvas',adaptiveFrames:'false'}), /must be boolean/);
@@ -30,6 +32,14 @@ test('canvas Chrome AV1 recording is the default and realtime remains explicit',
   assert.throws(()=>recordingModeArguments({encoderBackend:'unknown'}), /Unsupported encoder backend/);
   assert.throws(()=>recordingModeArguments({encoderQueue:33}), /encoderQueue/);
   assert.throws(()=>recordingModeArguments({recordingMode:'other'}), /Unsupported recording mode/);
+});
+
+test('removed realtime CLI mode fails before building or starting a recording', () => {
+  const script = fileURLToPath(new URL('../../../run-record.sh', import.meta.url));
+  const result = spawnSync('bash', [script, '--recording-mode=realtime'], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Unsupported recording mode: realtime/);
+  assert.equal(result.stdout, '');
 });
 
 test('forwards a selected GUFO provider and endpoint without changing default ZeroTTS models', async () => {
