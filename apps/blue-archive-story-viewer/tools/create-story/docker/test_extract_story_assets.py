@@ -42,7 +42,7 @@ class SoundAssetTests(unittest.TestCase):
             downloader = Mock()
             scope = SimpleNamespace(downloader=lambda: downloader)
             clips = [obj('SE_Reload_06', {'SE_Reload_06.wav': wav}),
-                     obj('sfx_emoticon_motion_surprise', {'other.wav': wav}),
+                     obj('SFX_Common_Emotion_Surprise', {'SFX_Common_Emotion_Surprise.wav': wav}),
                      obj('unrequested', {'bad.ogg': b'not wav'})]
             with patch.object(module, 'AssetCollection', side_effect=lambda records: records), \
                  patch('UnityPy.load', return_value=SimpleNamespace(objects=clips)):

@@ -365,8 +365,10 @@ def extract_sound_assets(
     """Scenario sounds live in shared SFX bundles, not individually named packs."""
     import UnityPy
 
+    # Legacy story/player names retained for compatibility with current client clips.
+    aliases = {"sfx_emoticon_motion_surprise": "sfx_common_emotion_surprise"}
     pending = {
-        Path(rel).stem.casefold(): rel for rel in requested
+        aliases.get(Path(rel).stem.casefold(), Path(rel).stem.casefold()): rel for rel in requested
         if rel.casefold().startswith("audio/sound/") and rel.casefold().endswith(".wav")
     }
     extracted: list[str] = []
