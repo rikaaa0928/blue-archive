@@ -192,6 +192,16 @@
                 >
                   {{ ep.workspaceId ? "打开工作区" : "新建并打开" }}
                 </button>
+                <div v-if="ep.workspaceId" class="catalog-reimport">
+                  <select v-model="reimportSources[ep.workspaceId]" :disabled="Boolean(reimporting)" aria-label="重新导入数据源">
+                    <option :value="undefined" disabled>重新选择数据源</option>
+                    <option value="jp">日服原稿</option><option value="global">国际服文本</option>
+                  </select>
+                  <button class="ghost small" :disabled="Boolean(reimporting) || !reimportSources[ep.workspaceId]" @click="reimportEpisode(ep, 'event')">
+                    {{ reimporting === ep.workspaceId ? '正在重新导入…' : '清空并重新导入' }}
+                  </button>
+                  <small>旧版本保留，新版本从头制作</small>
+                </div>
               </div>
             </div>
           </article>
@@ -255,6 +265,16 @@
                 >
                   {{ ep.workspaceId ? "打开工作区" : "新建并打开" }}
                 </button>
+                <div v-if="ep.workspaceId" class="catalog-reimport">
+                  <select v-model="reimportSources[ep.workspaceId]" :disabled="Boolean(reimporting)" aria-label="重新导入数据源">
+                    <option :value="undefined" disabled>重新选择数据源</option>
+                    <option value="jp">日服原稿</option><option value="global">国际服文本</option>
+                  </select>
+                  <button class="ghost small" :disabled="Boolean(reimporting) || !reimportSources[ep.workspaceId]" @click="reimportEpisode(ep, 'main')">
+                    {{ reimporting === ep.workspaceId ? '正在重新导入…' : '清空并重新导入' }}
+                  </button>
+                  <small>旧版本保留，新版本从头制作</small>
+                </div>
               </div>
             </div>
           </article>
@@ -275,6 +295,26 @@ const maintenance = ref<any>({
   seriesInspections: {},
 });
 const loading = ref(false);
+const reimportSources = ref<Record<string, string>>({});
+const reimporting = ref("");
+async function reimportEpisode(ep: any, type: string) {
+  const sourceMode = reimportSources.value[ep.workspaceId];
+  if (!sourceMode || reimporting.value) return;
+  const source = sourceMode === "jp" ? "日服" : "国际服";
+  if (!window.confirm(`重新导入 ${ep.groupId}：将清空当前制作状态，改从${source}导入，不继承旧字幕、配音稿和生成语音。旧版本保留，可切换查看。确认继续？`)) return;
+  reimporting.value = ep.workspaceId;
+  try {
+    const response = await fetch(`/api/workspaces/${encodeURIComponent(ep.workspaceId)}/reimport`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sourceMode, confirmed: true }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.message || payload.error || "重新导入失败");
+    await loadCatalog(true);
+    emit("open-episode", { type, storyId: ep.groupId, directoryId: ep.directoryId || "" });
+  } catch (error) { emit("error", error); }
+  finally { reimporting.value = ""; }
+}
 const searchQuery = ref("");
 const activeTab = ref<"all" | "event" | "main">("all");
 const unpublishedOnly = ref(false);
@@ -845,6 +885,7 @@ onBeforeUnmount(() => {
 }
 .catalog-ep-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
@@ -852,6 +893,9 @@ onBeforeUnmount(() => {
   background: rgba(241, 245, 249, 0.75);
   font-size: 13px;
 }
+.catalog-reimport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-basis: 100%; padding-top: 6px; border-top: 1px solid #e2e8f0; }
+.catalog-reimport select { width: auto; max-width: 190px; }
+.catalog-reimport small { color: #64748b; }
 .ep-id {
   font-weight: 700;
 }

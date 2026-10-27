@@ -7,6 +7,7 @@ import { buildFrontend } from "./lib/build-frontend.mjs";
 import { ensureLocalSpineResources } from "../../ensure-local-spine-resources.mjs";
 
 import { getJob, listJobs, listRunningJobs, startJob } from "./lib/jobs.mjs";
+import { startStoryReimport } from "./lib/story-reimport.mjs";
 import { prerequisiteStageForJob } from "./lib/job-policy.mjs";
 import { createBatch, getBatch, listBatches, listRunningBatches, resumeBatch } from "./lib/batches.mjs";
 import {
@@ -716,6 +717,18 @@ async function handleApi(request, response, parsedUrl) {
       return true;
     }
     sendJson(response, 200, { production: materializeProductionStory(match[0]) });
+    return true;
+  }
+  match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/reimport$/u);
+  if (request.method === "POST" && match) {
+    const body = await readBody(request);
+    if (body.confirmed !== true) {
+      sendJson(response, 409, { error: "confirmation-required", message: "重新导入会清空当前制作状态并建立干净版本，请先确认。" });
+      return true;
+    }
+    if (!["jp", "global"].includes(body.sourceMode)) throw new Error("必须选择日服或国际服数据源");
+    if (!reconcileWorkspace(match[0]).tables.ready) throw new Error("请先准备剧情原始表");
+    sendJson(response, 202, startStoryReimport(match[0], body));
     return true;
   }
   match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/versions\/rework$/u);

@@ -379,7 +379,7 @@ import CoverPanel from "./CoverPanel.vue";
 const props = defineProps({ workspaceId: String, section: String, busy: Boolean, latestJob: Object, status: Object });
 const emit = defineEmits(["run", "error", "navigate", "changed", "open-cover-studio"]);
 const exists = ref(false); const production = ref(null); const loaded = ref(false); const loading = ref(false);
-const sourceCheck = ref<any>(null); const selectedSourceMode = ref("auto");
+const sourceCheck = ref<any>(null); const selectedSourceMode = ref(props.status?.workspace?.versions?.find(version => version.active)?.sourceMode || "auto");
 const legacyModel = localStorage.getItem("story-workbench-llm-model") || "gemini-3.7-flash";
 const ttsProvider = ref(localStorage.getItem("story-workbench-tts-provider") === "gufo" ? "gufo" : "zerotts");
 const gufoUrl = ref(localStorage.getItem("story-workbench-gufo-url") || "http://192.168.0.121:8080/v1");

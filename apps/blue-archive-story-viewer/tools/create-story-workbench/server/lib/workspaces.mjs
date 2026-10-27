@@ -462,7 +462,10 @@ export function createReworkVersion(identityOrId, {
   return { workspace: loadWorkspace(workspace.id), version };
 }
 
-export function createProductionVersion(identityOrId, { label = "" } = {}) {
+export function createProductionVersion(identityOrId, { label = "", freshImport = false, sourceMode } = {}) {
+  if (freshImport && !["jp", "global"].includes(sourceMode)) {
+    throw new Error("Reimport sourceMode must be jp or global");
+  }
   const workspace = loadWorkspace(identityOrId);
   const nextNumber = workspace.versions.reduce((max, version) => {
     const match = /^v(\d+)$/u.exec(version.id);
@@ -479,6 +482,7 @@ export function createProductionVersion(identityOrId, { label = "" } = {}) {
     restartStage: "production-prepare",
     currentRevision: null,
     inheritedCompletedStages: [],
+    ...(freshImport ? { freshImport: true, sourceMode } : {}),
   };
   writeJsonAtomic(workspace.paths.manifest, {
     ...workspace,

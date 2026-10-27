@@ -55,6 +55,7 @@ import {
 import {
   createRevision,
   getLatestRevisionForStage,
+  getActiveVersion,
   getRevision,
   loadDraft,
   loadWorkspace,
@@ -149,9 +150,11 @@ async function rawImport(workspace, params, jobDirectory) {
   });
 }
 
-async function productionPrepare(workspace, params, jobDirectory) {
+export async function productionPrepare(workspace, params, jobDirectory) {
+  const version = getActiveVersion(workspace.id);
+  const freshImport = version.freshImport === true;
   const output = temporaryStoryPath(jobDirectory, "production-base-import");
-  const requestedSourceMode = String(params.sourceMode || "auto").toLowerCase();
+  const requestedSourceMode = String(params.sourceMode || version.sourceMode || "auto").toLowerCase();
   const args = [
     cli("import-ba-raw-story.mjs"),
     workspace.identity.storyId,
@@ -166,14 +169,13 @@ async function productionPrepare(workspace, params, jobDirectory) {
   if (params.baL10nInput) args.push("--ba-l10n-input", String(params.baL10nInput));
   run(process.execPath, args);
   const importedStory = readJson(output);
-  const sourceAvailability = await inspectGlobalStoryAvailability({
-    storyId: workspace.identity.storyId,
-  });
+  const sourceAvailability = freshImport ? null
+    : await inspectGlobalStoryAvailability({ storyId: workspace.identity.storyId });
   const resolvedSourceMode = importedStory.sourceMode ||
-    (sourceAvailability.globalAvailable ? "global" : "jp");
+    (sourceAvailability?.globalAvailable ? "global" : "jp");
   const existingPath = publicStoryPath(workspace.identity);
   const existingStory = readJson(existingPath, null);
-  const baseline = adoptExistingStoryBaseline(importedStory, existingStory);
+  const baseline = adoptExistingStoryBaseline(importedStory, existingStory, { freshImport });
   const story = baseline.story;
   story.sourceMode = resolvedSourceMode;
   const baselineCompletion = inspectExistingTrackCompletion(story);

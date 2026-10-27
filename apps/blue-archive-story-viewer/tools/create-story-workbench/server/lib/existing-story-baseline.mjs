@@ -32,7 +32,7 @@ function mergeProvenance(current, existing) {
   )].join(" + ");
 }
 
-export function adoptExistingStoryBaseline(importedStory, existingStory) {
+export function adoptExistingStoryBaseline(importedStory, existingStory, { freshImport = false } = {}) {
   const story = structuredClone(importedStory);
   const importedRows = Array.isArray(story?.content) ? story.content : [];
   const existingRows = Array.isArray(existingStory?.content) ? existingStory.content : [];
@@ -53,6 +53,11 @@ export function adoptExistingStoryBaseline(importedStory, existingStory) {
     unmatchedIndices: [],
     inherited: Object.fromEntries(inheritedFields.map(field => [field, 0])),
   };
+  if (freshImport) {
+    summary.compatible = false;
+    summary.freshImport = true;
+    return { story, summary };
+  }
   if (!summary.compatible) return { story, summary };
 
   importedBaselineRows.forEach(({ unit, index }, baselineIndex) => {
