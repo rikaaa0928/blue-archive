@@ -6,6 +6,7 @@ import url from "url";
 import { applyStoryTextJpVoiceOverrides } from "./shared-config.mjs";
 import {
   loadBaL10nStory,
+  isGlobalNonDialogueStory,
   supplementMissingTranslations,
 } from "./ba-l10n-translations.mjs";
 import {
@@ -547,7 +548,7 @@ async function supplementFromBaL10n(args, content, sourceGroupIds) {
         inputPath,
         refresh: args.refreshBaL10n,
       });
-      return { ...source, stats: supplementMissingTranslations(content, source.rows) };
+      return { ...source, nonDialogueGlobal: isGlobalNonDialogueStory(source.rows), stats: supplementMissingTranslations(content, source.rows) };
     }
     const sources = [];
     for (const groupId of sourceGroupIds) {
@@ -570,6 +571,7 @@ async function supplementFromBaL10n(args, content, sourceGroupIds) {
     return {
       source: sources.map(item => item.source).join(", "),
       sources,
+      nonDialogueGlobal: isGlobalNonDialogueStory(sources.flatMap(source => source.rows)),
       fromCache: sources.every(item => item.fromCache),
       stats: mergeSupplementStats(sources, content.length),
     };
@@ -630,14 +632,15 @@ async function main() {
   }
   const baL10n = await supplementFromBaL10n(args, content, sourceGroupIds);
   const hasGlobalText = content.some(row => row.TextTw || row.TextCn);
-  if (args.sourceMode === "global" && !hasGlobalText) {
+  const hasGlobalSource = hasGlobalText || Boolean(baL10n?.nonDialogueGlobal);
+  if (args.sourceMode === "global" && !hasGlobalSource) {
     throw new Error(
       `Story ${args.storyId} has no Traditional/Simplified Chinese text in Global data source (ba-l10n). Use --source-mode jp instead.`,
     );
   }
   const resolvedSourceMode = args.sourceMode === "jp"
     ? "jp"
-    : hasGlobalText
+    : hasGlobalSource
       ? "global"
       : "jp";
   const subtitlePrefixes = normalizeStorySubtitlePrefixes(content, {

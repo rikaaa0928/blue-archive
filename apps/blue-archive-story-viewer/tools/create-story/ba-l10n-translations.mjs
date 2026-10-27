@@ -309,6 +309,14 @@ export async function loadBaL10nStory({
   };
 }
 
+export function isGlobalNonDialogueStory(rows) {
+  // A global video marker proves presence even when there are no translated lines.
+  const messages = rows.filter(row => row?.Message);
+  return messages.length > 0 && messages.every(row =>
+    row.DataType === "video" && /^#video;/u.test(convertBaL10nText(row.Message.g_ja)),
+  );
+}
+
 export async function inspectGlobalStoryAvailability({
   storyId,
   sourceGroupIds,
@@ -330,6 +338,7 @@ export async function inspectGlobalStoryAvailability({
   let cnRows = 0;
   let enRows = 0;
   let jpRows = 0;
+  const allRows = [];
 
   for (const groupId of groupIds) {
     let rows = [];
@@ -348,6 +357,7 @@ export async function inspectGlobalStoryAvailability({
     } catch {
       rows = [];
     }
+    allRows.push(...rows);
     for (const row of rows) {
       totalRows += 1;
       const textTw = buildTranslation(row, "TextTw");
@@ -361,7 +371,8 @@ export async function inspectGlobalStoryAvailability({
     }
   }
 
-  const globalAvailable = twRows > 0 || cnRows > 0;
+  const nonDialogueGlobal = isGlobalNonDialogueStory(allRows);
+  const globalAvailable = twRows > 0 || cnRows > 0 || nonDialogueGlobal;
   return {
     storyId: String(storyId ?? groupIds[0] ?? ""),
     sourceGroupIds: groupIds,
@@ -371,6 +382,7 @@ export async function inspectGlobalStoryAvailability({
     allowedSourceModes: globalAvailable ? ["global", "jp"] : ["jp"],
     stats: {
       totalRows,
+      nonDialogueGlobal,
       twRows,
       cnRows,
       enRows,

@@ -22,3 +22,25 @@ test('detects JP-only and multilingual source availability from cached messages'
     assert.equal(global.stats.jpRows, 1);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('global video-only episode is available without Chinese dialogue; JP-only or untranslated dialogue is not', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-source-video-'));
+  try {
+    fs.mkdirSync(path.join(root, 'normal'));
+    const video = { DataType: 'video', Message: { j_ja: '#video;11005', g_ja: '#video;11005', g_tw: '', c_cn: '[cn not found]' } };
+    const cases = [
+      [[{ DataType: 'cmd', Payload: { Type: 'bg' } }, video], true],
+      [[{ DataType: 'video', Message: { j_ja: '#video;11005' } }], false],
+      [[video, { Message: { j_ja: '未翻訳の台詞' } }], false],
+      [[{ DataType: 'cmd' }], false],
+      [[], false],
+    ];
+    for (const [i, [rows, expected]] of cases.entries()) {
+      fs.writeFileSync(path.join(root, 'normal', `${i + 1}.json`), JSON.stringify(rows));
+      const result = await inspectGlobalStoryAvailability({ storyId: i + 1, cacheRoot: root });
+      assert.equal(result.globalAvailable, expected);
+      assert.equal(result.stats.nonDialogueGlobal, expected);
+      assert.equal(result.stats.twRows, 0);
+    }
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

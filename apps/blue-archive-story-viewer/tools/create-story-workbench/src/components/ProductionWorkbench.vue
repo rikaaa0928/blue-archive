@@ -13,7 +13,7 @@
           数据源选择
           <select v-model="selectedSourceMode" :disabled="busy">
             <option value="auto">
-              自动检测（{{ sourceCheck ? (sourceCheck.globalAvailable ? '推荐：国际服 繁转简+校对' : '仅日服可用：LLM 日译简+校对') : '检测中…' }}）
+              自动检测（{{ sourceCheck ? (sourceCheck.globalAvailable ? (sourceCheck.stats?.nonDialogueGlobal ? '国际服可用，无需翻译对白' : '推荐：国际服 繁转简+校对') : '仅日服可用：LLM 日译简+校对') : '检测中…' }}）
             </option>
             <option value="global" :disabled="sourceCheck && !sourceCheck.globalAvailable">
               国际服数据源（OpenCC 繁转简 + LLM 二校）{{ sourceCheck && !sourceCheck.globalAvailable ? ' — 国际服暂无此剧情' : '' }}
@@ -24,7 +24,7 @@
           </select>
         </label>
         <span v-if="sourceCheck" :class="['badge', sourceCheck.globalAvailable ? 'completed' : 'ready']">
-          {{ sourceCheck.globalAvailable ? `国际服可用（繁中 ${sourceCheck.stats?.twRows || 0} 行）` : `仅日服可用（日文 ${sourceCheck.stats?.jpRows || '原稿'}）` }}
+          {{ sourceCheck.globalAvailable ? (sourceCheck.stats?.nonDialogueGlobal ? '国际服可用（无对白演出片段）' : `国际服可用（繁中 ${sourceCheck.stats?.twRows || 0} 行）`) : `仅日服可用（日文 ${sourceCheck.stats?.jpRows || '原稿'}）` }}
         </span>
       </div>
       <button class="primary" :disabled="busy" @click="run('production-prepare', { sourceMode: selectedSourceMode })">
