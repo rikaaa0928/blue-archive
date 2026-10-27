@@ -183,8 +183,10 @@ export function resolveMainSeries(query = "all", options = {}) {
           ...localStoryTitle(workspace, { type: "main", storyId }),
           fallback: episode
             ? episode.modeType === "Prologue"
-              ? `序章 第 ${episode.episodeId} 话`
-              : `Vol.${episode.volumeId} 第 ${episode.chapterId} 章 · 第 ${episode.episodeId} 话`
+              ? `${episode.subType === "Series2" ? "第2部 " : ""}序章 第 ${episode.episodeId} 话`
+              : episode.modeType === "SpecialOperation"
+                ? `${episode.subType === "Series2" ? "第2部 " : ""}Ex. 第 ${episode.chapterId} 章 · 第 ${episode.episodeId} 话`
+                : `${episode.subType === "Series2" ? "第2部 " : ""}Vol.${episode.displayVolumeId !== undefined && episode.displayVolumeId !== "" ? episode.displayVolumeId : episode.volumeId} 第 ${episode.chapterId} 章 · 第 ${episode.episodeId} 话`
             : `主线 ${storyId}`,
         },
         sourceGroupIds: episode?.groupIds ?? [storyId],

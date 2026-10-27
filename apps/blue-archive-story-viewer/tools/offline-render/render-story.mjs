@@ -157,7 +157,14 @@ async function main() {
       // Large enhanced textures must stream over HTTP instead of sending their
       // base64 bodies through the Chromium control pipe.
       await route.fulfill({ status: 302, headers: { Location: assetFiles.urlFor(file), 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } });
-    } catch (error) { errors.push(String(error)); console.error(String(error)); await route.abort(); }
+    } catch (error) {
+      if (/^Error: Asset HTTP 404:/u.test(String(error))) {
+        console.warn(`[offline-render] 404 on candidate URL (player fallback may handle): ${String(error)}`);
+        await route.fulfill({ status: 404, body: 'Not Found', headers: { 'Access-Control-Allow-Origin': '*' } });
+        return;
+      }
+      errors.push(String(error)); console.error(String(error)); await route.abort();
+    }
   });
   const page = await context.newPage();
   const previewDownloads = [];

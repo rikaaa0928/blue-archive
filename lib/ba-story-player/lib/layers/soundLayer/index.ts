@@ -6,6 +6,7 @@ import { useUiState } from "@/stores/state";
 import { PlayAudio } from "@/types/events";
 import { initOfflineSound } from "./offline";
 import { BGMExcelTableItem } from "@/types/excels";
+import { getR2AssetFallbackUrl } from "@/utils";
 
 const audioMap = new Map<string, Howl>();
 const audioBlobUrls = new Map<string, string>();
@@ -26,25 +27,43 @@ function audioFormat(url: string): string[] | undefined {
 async function downloadAudio(url: string): Promise<void> {
   if (audioBlobUrls.has(url)) return;
 
+  const candidateUrls = [url];
+  const fallbackUrl = getR2AssetFallbackUrl(url);
+  if (fallbackUrl && fallbackUrl !== url) {
+    candidateUrls.push(fallbackUrl);
+  }
+
   let lastError: unknown;
-  for (let attempt = 1; attempt <= AUDIO_PRELOAD_ATTEMPTS; attempt++) {
-    try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status} ${response.statusText}`);
-      }
-      const blobUrl = URL.createObjectURL(await response.blob());
-      const previous = audioBlobUrls.get(url);
-      if (previous) {
-        URL.revokeObjectURL(blobUrl);
-      } else {
-        audioBlobUrls.set(url, blobUrl);
-      }
-      return;
-    } catch (error) {
-      lastError = error;
-      if (attempt < AUDIO_PRELOAD_ATTEMPTS) {
-        await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+  for (const candidateUrl of candidateUrls) {
+    for (let attempt = 1; attempt <= AUDIO_PRELOAD_ATTEMPTS; attempt++) {
+      try {
+        const response = await fetch(candidateUrl);
+        if (!response.ok) {
+          const statusError = new Error(
+            `HTTP ${response.status} ${response.statusText}`
+          );
+          if (response.status === 404) {
+            lastError = statusError;
+            break;
+          }
+          throw statusError;
+        }
+        const blobUrl = URL.createObjectURL(await response.blob());
+        const previous = audioBlobUrls.get(url);
+        if (previous) {
+          URL.revokeObjectURL(blobUrl);
+        } else {
+          audioBlobUrls.set(url, blobUrl);
+        }
+        if (candidateUrl !== url) {
+          console.info(`[audio fallback] ${url} -> ${candidateUrl}`);
+        }
+        return;
+      } catch (error) {
+        lastError = error;
+        if (attempt < AUDIO_PRELOAD_ATTEMPTS) {
+          await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+        }
       }
     }
   }

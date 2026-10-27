@@ -1,4 +1,5 @@
 import { configuredPath, scenarioSchemaPath } from "./local-paths.mjs";
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import url from "url";
@@ -45,9 +46,79 @@ const playerStudentsYamlPath = path.join(
   "students.yaml",
 );
 const properNounsPath = path.join(__dirname, "zh-cn-proper-nouns.json");
+const aggregatedLexiconCachePath = path.join(
+  appRoot,
+  ".local-files",
+  "player-data",
+  "aggregated-lexicon-cache.json",
+);
 
 let playerCharacterTablePromise;
 let traditionalToSimplifiedCharacterNameMapPromise;
+let japaneseToSimplifiedCharacterNameMapPromise;
+
+const supplementalJpCharacterNameMap = new Map([
+  ["エリ", "绘里"],
+  ["カノエ", "鹿江"],
+  ["レナ", "蕾娜"],
+  ["ミヨ", "美代"],
+  ["ツムギ", "䌷"],
+  ["ミリア", "米莉娅"],
+  ["フユ", "冬"],
+  ["リツ", "律"],
+  ["ヒロミ", "广美"],
+  ["エリナ", "艾莉娜"],
+  ["アンナ", "安娜"],
+  ["ラナ", "拉娜"],
+  ["スミカ", "澄香"],
+  ["ミナト", "凑"],
+  ["アミ", "爱海"],
+  ["サナエ", "早苗"],
+  ["ミツキ", "美月"],
+  ["マキナ", "玛琪娜"],
+  ["サユリ", "小百合"],
+  ["ナナミ", "七海"],
+  ["コトネ", "琴音"],
+  ["ココロ", "心"],
+  ["ショウコ", "憧子"],
+  ["カレン", "可怜"],
+  ["マユミ", "真由美"],
+  ["ミスズ", "美铃"],
+  ["ツバサ", "翼"],
+  ["カナエ", "叶"],
+  ["ヨウコ", "耀子"],
+  ["ナゴミ", "和"],
+  ["スイコ", "水子"],
+  ["ミライ", "未来"],
+  ["シノン", "诗音"],
+  ["マイ", "舞"],
+  ["オーウェル", "奥威尔"],
+  ["ナツキ", "夏树"],
+  ["リガトーニ", "里加托尼"],
+  ["連邦生徒会長", "联邦学生会长"],
+  ["アロナ＆プラナ", "阿罗娜&普拉娜"],
+  ["オトギ＆クルミ", "音葵&胡桃"],
+  ["アンナ&エリナ", "安娜&艾莉娜"],
+  ["？？？", "？？？"],
+]);
+
+const supplementalJpNicknameMap = new Map([
+  ["オカルト研究会", "神秘学研究会"],
+  ["寮監隊", "舍监队"],
+  ["183号特別クラス", "183号特别班"],
+  ["トライデント", "三叉戟"],
+  ["クルーズ運営部", "游轮运营部"],
+  ["アイランド", "岛屿部"],
+  ["ダイビング部", "潜水部"],
+  ["ゲヘナ再興委員会", "格黑娜复兴委员会"],
+  ["パンデモニウム・ソサエティー", "万魔殿"],
+  ["風紀委員会", "风纪委员会"],
+  ["玄龍門", "玄龙门"],
+  ["玄武商会", "玄武商会"],
+  ["矯正局", "矫正局"],
+  ["疑似科学部", "伪科学部"],
+  ["百鬼夜行", "百鬼夜行"],
+]);
 
 function loadEnvFile(envPath) {
   if (!fs.existsSync(envPath)) {
@@ -257,6 +328,185 @@ function readTraditionalToSimplifiedProperNounMap() {
   );
 }
 
+export function buildJapaneseToSimplifiedProperNounMap(payload) {
+  if (!payload || !Array.isArray(payload.entries)) {
+    throw new Error(`${properNounsPath} must contain entries[]`);
+  }
+  const mappings = new Map();
+  for (const entry of payload.entries) {
+    const target = String(entry?.simplified ?? "").trim();
+    if (!target) continue;
+    const jpList = Array.isArray(entry?.japanese) ? entry.japanese : [];
+    for (const sourceValue of jpList) {
+      const source = String(sourceValue ?? "").trim();
+      if (!source) continue;
+      mappings.set(source, target);
+    }
+  }
+  return mappings;
+}
+
+function readJapaneseToSimplifiedProperNounMap() {
+  return buildJapaneseToSimplifiedProperNounMap(
+    JSON.parse(fs.readFileSync(properNounsPath, "utf8")),
+  );
+}
+
+function readAggregatedLexiconCache() {
+  if (!fs.existsSync(aggregatedLexiconCachePath)) {
+    return { characterJpToCn: {}, nicknameJpToCn: {} };
+  }
+  try {
+    return JSON.parse(fs.readFileSync(aggregatedLexiconCachePath, "utf8"));
+  } catch {
+    return { characterJpToCn: {}, nicknameJpToCn: {} };
+  }
+}
+
+function enrichAndMergeCharacterRows(localRows, playerRows, students) {
+  const nameJpToCn = new Map(supplementalJpCharacterNameMap);
+  const nickJpToCn = new Map(supplementalJpNicknameMap);
+  const aggCache = readAggregatedLexiconCache();
+  for (const [jp, cn] of Object.entries(aggCache.characterJpToCn ?? {})) {
+    if (jp && cn && !nameJpToCn.has(jp)) nameJpToCn.set(jp, cn);
+  }
+  for (const [jp, cn] of Object.entries(aggCache.nicknameJpToCn ?? {})) {
+    if (jp && cn && !nickJpToCn.has(jp)) nickJpToCn.set(jp, cn);
+  }
+
+  for (const student of students ?? []) {
+    if (student?.name?.jp && student?.name?.cn) {
+      nameJpToCn.set(String(student.name.jp).trim(), String(student.name.cn).trim());
+    }
+  }
+  for (const [jp, cn] of readJapaneseToSimplifiedProperNounMap()) {
+    if (!nickJpToCn.has(jp)) nickJpToCn.set(jp, cn);
+  }
+  for (const row of playerRows ?? []) {
+    const nameJp = String(row?.NameJP ?? "").trim();
+    const nameCn = String(row?.NameCN ?? "").trim();
+    if (nameJp && nameCn && nameJp !== "？？？" && !nameJpToCn.has(nameJp)) {
+      nameJpToCn.set(nameJp, nameCn);
+    }
+    const nickJp = String(row?.NicknameJP ?? "").trim();
+    const nickCn = String(row?.NicknameCN ?? "").trim();
+    if (nickJp && nickCn && !nickJpToCn.has(nickJp)) {
+      nickJpToCn.set(nickJp, nickCn);
+    }
+  }
+
+  const byId = new Map();
+  for (const row of playerRows ?? []) {
+    byId.set(Number(row.CharacterName), { ...row });
+  }
+  for (const rawRow of localRows ?? []) {
+    const id = Number(rawRow.CharacterName);
+    const existing = byId.get(id);
+    const merged = existing ? { ...rawRow, ...existing } : { ...rawRow };
+    // Always keep latest SpinePrefabName / SmallPortrait / NameJP / NicknameJP from unpacked DB
+    if (rawRow.SpinePrefabName) merged.SpinePrefabName = rawRow.SpinePrefabName;
+    if (rawRow.SmallPortrait) merged.SmallPortrait = rawRow.SmallPortrait;
+    if (rawRow.NameJP) merged.NameJP = rawRow.NameJP;
+    if (rawRow.NicknameJP) merged.NicknameJP = rawRow.NicknameJP;
+    if (!String(merged.NameCN ?? "").trim() && merged.NameJP) {
+      const mappedCn = nameJpToCn.get(String(merged.NameJP).trim());
+      if (mappedCn) merged.NameCN = mappedCn;
+    }
+    if (!String(merged.NicknameCN ?? "").trim() && merged.NicknameJP) {
+      const mappedNick = nickJpToCn.get(String(merged.NicknameJP).trim());
+      if (mappedNick) merged.NicknameCN = mappedNick;
+    }
+    byId.set(id, merged);
+  }
+  return [...byId.values()];
+}
+
+export function syncPlayerExcelTablesFromUnpacked() {
+  const schemaDir = path.dirname(defaultScenarioSchemaPath);
+  const playerDataDir = path.join(appRoot, ".local-files", "player-data");
+  fs.mkdirSync(playerDataDir, { recursive: true });
+
+  const tableSpecs = [
+    {
+      schemaFile: "ScenarioCharacterNameDBSchema.json",
+      excelFile: "ScenarioCharacterNameExcelTable.json",
+      keyField: "CharacterName",
+      isCharacterTable: true,
+    },
+    {
+      schemaFile: "ScenarioBGNameDBSchema.json",
+      excelFile: "ScenarioBGNameExcelTable.json",
+      keyField: "Name",
+    },
+    {
+      schemaFile: "BGMDBSchema.json",
+      excelFile: "BGMExcelTable.json",
+      keyField: "Id",
+    },
+    {
+      schemaFile: "ScenarioTransitionDBSchema.json",
+      excelFile: "ScenarioTransitionExcelTable.json",
+      keyField: "Name",
+    },
+    {
+      schemaFile: "ScenarioBGEffectDBSchema.json",
+      excelFile: "ScenarioBGEffectExcelTable.json",
+      keyField: "Name",
+    },
+    {
+      schemaFile: "ScenarioCharacterEmotionDBSchema.json",
+      excelFile: "ScenarioCharacterEmotionExcelTable.json",
+      keyField: "Name",
+    },
+  ];
+
+  const students = fs.existsSync(playerStudentsYamlPath) ? readPlayerStudents() : [];
+  const offlineAssetCacheDir = path.join(appRoot, ".local-files", "offline-render", "asset-cache");
+  const synced = [];
+  for (const spec of tableSpecs) {
+    const schemaPath = path.join(schemaDir, spec.schemaFile);
+    if (!fs.existsSync(schemaPath)) continue;
+    const localRows = readCharacterTableFile(schemaPath);
+    const excelPath = path.join(playerDataDir, spec.excelFile);
+    const existingRows = fs.existsSync(excelPath)
+      ? readCharacterTableFile(excelPath)
+      : [];
+    let mergedRows;
+    if (spec.isCharacterTable) {
+      mergedRows = enrichAndMergeCharacterRows(localRows, existingRows, students);
+    } else {
+      const byKey = new Map(existingRows.map(row => [row[spec.keyField], row]));
+      for (const row of localRows) {
+        byKey.set(row[spec.keyField], { ...(byKey.get(row[spec.keyField]) || {}), ...row });
+      }
+      mergedRows = [...byKey.values()];
+    }
+    const serialized = `${JSON.stringify({ DataList: mergedRows }, null, 2)}\n`;
+    const temporaryPath = `${excelPath}.tmp-${process.pid}`;
+    try {
+      fs.writeFileSync(temporaryPath, serialized);
+      fs.renameSync(temporaryPath, excelPath);
+    } finally {
+      fs.rmSync(temporaryPath, { force: true });
+    }
+    if (fs.existsSync(offlineAssetCacheDir)) {
+      for (const baseUrl of [
+        "https://yuuka.cdn.diyigemt.com/image/ba-all-data/data",
+        "https://r2.rikaaa0928.moe/ba-story-viewer/assets/data",
+      ]) {
+        const cacheKey = crypto
+          .createHash("sha256")
+          .update(`${baseUrl}/${spec.excelFile}`)
+          .digest("hex") + ".json";
+        const cachePath = path.join(offlineAssetCacheDir, cacheKey);
+        fs.writeFileSync(cachePath, serialized);
+      }
+    }
+    synced.push({ file: spec.excelFile, rows: mergedRows.length, path: excelPath });
+  }
+  return synced;
+}
+
 function readPlayerStudents() {
   const students = yaml.load(fs.readFileSync(playerStudentsYamlPath, "utf8"));
   if (!Array.isArray(students)) {
@@ -305,12 +555,192 @@ export async function loadPlayerCharacterNameTable() {
         Date.now() - fs.statSync(playerCharacterTableCachePath).mtimeMs <
           playerCharacterTableCacheTtlMs;
       if (!cacheIsFresh) {
-        await refreshPlayerCharacterTableCache();
+        try {
+          await refreshPlayerCharacterTableCache();
+        } catch (error) {
+          if (!fs.existsSync(playerCharacterTableCachePath)) throw error;
+        }
+      }
+      if (fs.existsSync(defaultCharacterTablePath)) {
+        syncPlayerExcelTablesFromUnpacked();
       }
       return readCharacterTableFile(playerCharacterTableCachePath);
     })();
   }
   return playerCharacterTablePromise;
+}
+
+export async function loadJapaneseToSimplifiedCharacterNameMap() {
+  if (!japaneseToSimplifiedCharacterNameMapPromise) {
+    japaneseToSimplifiedCharacterNameMapPromise = Promise.all([
+      loadPlayerCharacterNameTable(),
+      Promise.resolve(readPlayerStudents()),
+    ]).then(([playerRows, students]) => {
+      const mappings = new Map();
+      for (const [jp, cn] of supplementalJpCharacterNameMap) {
+        if ([...jp].length >= 2 && cn && jp !== "？？？") mappings.set(jp, cn);
+      }
+      for (const [jp, cn] of supplementalJpNicknameMap) {
+        if ([...jp].length >= 2 && cn) mappings.set(jp, cn);
+      }
+      for (const row of playerRows ?? []) {
+        const nameJp = String(row?.NameJP ?? "").trim();
+        const nameCn = String(row?.NameCN ?? "").trim();
+        if ([...nameJp].length >= 2 && nameCn && nameJp !== "？？？" && !mappings.has(nameJp)) {
+          mappings.set(nameJp, nameCn);
+        }
+        const nickJp = String(row?.NicknameJP ?? "").trim();
+        const nickCn = String(row?.NicknameCN ?? "").trim();
+        if ([...nickJp].length >= 2 && nickCn && !mappings.has(nickJp)) {
+          mappings.set(nickJp, nickCn);
+        }
+      }
+      for (const [source, target] of buildPlayerFamilyNameMap(students)) {
+        if (!mappings.has(source)) mappings.set(source, target);
+      }
+      for (const student of students ?? []) {
+        const jpName = String(student?.name?.jp ?? "").trim();
+        const cnName = String(student?.name?.cn ?? "").trim();
+        if ([...jpName].length >= 2 && cnName) mappings.set(jpName, cnName);
+        const jpFull = `${student?.familyName?.jp ?? ""}${student?.name?.jp ?? ""}`.trim();
+        const cnFull = `${student?.familyName?.cn ?? ""}${student?.name?.cn ?? ""}`.trim();
+        if ([...jpFull].length >= 2 && cnFull) mappings.set(jpFull, cnFull);
+      }
+      for (const [source, target] of readJapaneseToSimplifiedProperNounMap()) {
+        mappings.set(source, target);
+      }
+      const aggCache = readAggregatedLexiconCache();
+      for (const [jp, cn] of Object.entries(aggCache.characterJpToCn ?? {})) {
+        if ([...jp].length >= 2 && cn && !mappings.has(jp)) mappings.set(jp, cn);
+      }
+      for (const [jp, cn] of Object.entries(aggCache.nicknameJpToCn ?? {})) {
+        if ([...jp].length >= 2 && cn && !mappings.has(jp)) mappings.set(jp, cn);
+      }
+      return mappings;
+    });
+  }
+  return japaneseToSimplifiedCharacterNameMapPromise;
+}
+
+export async function aggregateCharacterAndProperNounLexicon({
+  logger = console,
+} = {}) {
+  const { fetchCharacterList } = await import("./download-ba-character.mjs");
+  const existingCache = readAggregatedLexiconCache();
+  const characterJpToCn = { ...(existingCache.characterJpToCn ?? {}) };
+  const nicknameJpToCn = { ...(existingCache.nicknameJpToCn ?? {}) };
+
+  let gamekeeCharacterCount = 0;
+  let gamekeeExtractedCount = 0;
+  try {
+    const characters = await fetchCharacterList();
+    gamekeeCharacterCount = characters.length;
+    for (const item of characters) {
+      const rawName = String(item?.name ?? "").trim();
+      if (!rawName || /\(.*\)|（.*）/u.test(rawName)) continue;
+      const aliases = String(item?.name_alias ?? "")
+        .split(",")
+        .map(a => a.trim())
+        .filter(Boolean);
+      for (const alias of aliases) {
+        if (/^[\u30A0-\u30FFー・]{2,}$/u.test(alias) && !characterJpToCn[alias]) {
+          characterJpToCn[alias] = rawName;
+          gamekeeExtractedCount += 1;
+        }
+      }
+    }
+    logger.log(
+      `[lexicon-aggregate] GameKee characters=${gamekeeCharacterCount}, extracted JP->CN aliases=${ Object.keys(characterJpToCn).length}`,
+    );
+  } catch (error) {
+    logger.warn(`[lexicon-aggregate] GameKee fetch warning: ${error.message}`);
+  }
+
+  let cheatSheetCount = 0;
+  try {
+    const dictUrl =
+      "https://raw.githubusercontent.com/ba-archive/translator-cheatsheet/master/public/dictionary.json";
+    const res = await fetch(dictUrl, { signal: AbortSignal.timeout(15_000) });
+    if (res.ok) {
+      const list = await res.json();
+      if (Array.isArray(list)) {
+        cheatSheetCount = list.length;
+        for (const entry of list) {
+          const jp = String(entry?.TextJp ?? "").trim();
+          const cn = String(entry?.TextCn ?? "").trim();
+          if (jp && cn && !nicknameJpToCn[jp]) {
+            nicknameJpToCn[jp] = cn;
+          }
+        }
+      }
+    }
+  } catch (error) {
+    logger.warn(`[lexicon-aggregate] translator-cheatsheet fetch warning: ${error.message}`);
+  }
+
+  fs.mkdirSync(path.dirname(aggregatedLexiconCachePath), { recursive: true });
+  fs.writeFileSync(
+    aggregatedLexiconCachePath,
+    `${JSON.stringify(
+      {
+        updatedAt: new Date().toISOString(),
+        gamekeeCharacterCount,
+        cheatSheetCount,
+        characterJpToCn,
+        nicknameJpToCn,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+
+  try {
+    await refreshPlayerCharacterTableCache();
+  } catch (error) {
+    logger.warn(`[lexicon-aggregate] Remote Excel table refresh warning: ${error.message}`);
+  }
+
+  const syncedTables = syncPlayerExcelTablesFromUnpacked();
+  playerCharacterTablePromise = undefined;
+  traditionalToSimplifiedCharacterNameMapPromise = undefined;
+  japaneseToSimplifiedCharacterNameMapPromise = undefined;
+
+  const [playerRows, twMap, jpMap] = await Promise.all([
+    loadPlayerCharacterNameTable(),
+    loadTraditionalToSimplifiedCharacterNameMap(),
+    loadJapaneseToSimplifiedCharacterNameMap(),
+  ]);
+
+  const visualRows = playerRows.filter(
+    row =>
+      row.SpinePrefabName ||
+      (row.SmallPortrait && !/NPC_Portrait_Null$/u.test(String(row.SmallPortrait))),
+  );
+  const resolvedVisualRows = visualRows.filter(row => String(row.NameCN || "").trim());
+  const unresolvedVisualCharacters = visualRows
+    .filter(row => !String(row.NameCN || "").trim())
+    .map(row => ({
+      characterId: Number(row.CharacterName),
+      nameKr: row.NameKR || "",
+      nameJp: row.NameJP || "",
+      nicknameJp: row.NicknameJP || "",
+      spinePrefabName: row.SpinePrefabName || "",
+    }));
+
+  return {
+    aggregatedAt: new Date().toISOString(),
+    gamekeeCharacterCount,
+    gamekeeJpAliasCount: Object.keys(characterJpToCn).length,
+    cheatSheetCount,
+    syncedTables,
+    totalCharacterRows: playerRows.length,
+    visualCharacterRows: visualRows.length,
+    resolvedCnVisualRows: resolvedVisualRows.length,
+    unresolvedVisualCount: unresolvedVisualCharacters.length,
+    unresolvedVisualSample: unresolvedVisualCharacters.slice(0, 15),
+    twToCnMapSize: twMap.size,
+    jpToCnMapSize: jpMap.size,
+  };
 }
 
 export async function resolveStoryCharacterRoster(characterRefs) {

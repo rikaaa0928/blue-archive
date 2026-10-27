@@ -11,6 +11,8 @@ import { Spine } from "@esotericsoftware/spine-pixi-v7";
 let dataUrl = "";
 let localResourceUrl = "";
 let otherSoundMap: OtherSoundsUrls;
+export const r2AssetFallbackBaseUrl =
+  "https://r2.rikaaa0928.moe/ba-story-viewer/assets";
 /**
  * ogg类型的音频是否用其他音频类型代替
  */
@@ -43,7 +45,7 @@ export function getOtherSoundUrls(): string[] {
  * @returns
  */
 function getSpine42Url(url: string) {
-  return rewritePath(url.replaceAll("ba-all-data", "ba-all-data-spine42"));
+  return url.replaceAll("ba-all-data", "ba-all-data-spine42");
 }
 
 /**
@@ -119,7 +121,7 @@ export function getResourcesUrl(type: ResourcesTypes, arg: string): string {
       // 3.8 copies for those named characters.
       // FIXME: CI intervention needed
       if (/^(?:(?:ch|np)\d+|sukeban_|schoolgirl\d+_sukebanswim_)/i.test(id ?? "")) {
-        return getSpine42Url(skelPath);
+        return getSpine42Url(rewritePath(skelPath));
       }
       return rewritePath(skelPath);
     case "bg":
@@ -169,12 +171,88 @@ export function getCharacterSpineFallbackUrl(url: string): string | undefined {
   const spine42Marker = "/ba-all-data-spine42/";
   const legacyMarker = "/ba-all-data/";
   if (url.includes(spine42Marker)) {
-    return url.replace(spine42Marker, legacyMarker);
+    return rewritePath(url.replace(spine42Marker, legacyMarker));
   }
   if (url.includes(legacyMarker)) {
     return url.replace(legacyMarker, spine42Marker);
   }
   return undefined;
+}
+
+/**
+ * Map a primary CDN asset URL (`ba-all-data` or `ba-all-data-spine42`) to its
+ * corresponding object URL in the R2 fallback asset pool.
+ */
+export function getR2AssetFallbackUrl(url: string): string | undefined {
+  if (!url || url.startsWith(r2AssetFallbackBaseUrl)) {
+    return undefined;
+  }
+  const spine42Marker = "/ba-all-data-spine42/";
+  const legacyMarker = "/ba-all-data/";
+  const spine42Idx = url.indexOf(spine42Marker);
+  if (spine42Idx !== -1) {
+    const rel = url.slice(spine42Idx + spine42Marker.length);
+    return `${r2AssetFallbackBaseUrl}/spine42/${rel}`;
+  }
+  const legacyIdx = url.indexOf(legacyMarker);
+  if (legacyIdx !== -1) {
+    const rel = url.slice(legacyIdx + legacyMarker.length);
+    return `${r2AssetFallbackBaseUrl}/${rel}`;
+  }
+  if (dataUrl && url.startsWith(`${dataUrl}/`)) {
+    const rel = url.slice(dataUrl.length + 1);
+    return `${r2AssetFallbackBaseUrl}/${rel}`;
+  }
+  return undefined;
+}
+
+export function getPopupImageFallbackUrls(url: string): string[] {
+  const candidates: string[] = [];
+  const add = (candidate?: string) => {
+    if (candidate && candidate !== url && !candidates.includes(candidate)) {
+      candidates.push(candidate);
+    }
+  };
+  const upperPrimary = getPopupImageFallbackUrl(url);
+  add(upperPrimary);
+  const r2Primary = getR2AssetFallbackUrl(url);
+  add(r2Primary);
+  if (r2Primary) {
+    add(getPopupImageFallbackUrl(r2Primary));
+  }
+  return candidates;
+}
+
+function uppercaseSpineIdInUrl(url: string): string | undefined {
+  const replaced = url.replace(
+    /\/spine\/((?:ch|np)\d+_spr)\/\1\.(skel|atlas|png)/iu,
+    (_match, id: string, ext: string) => {
+      const upper = id.replace(/^(ch|np)/iu, prefix => prefix.toUpperCase());
+      return `/spine/${upper}/${upper}.${ext}`;
+    }
+  );
+  return replaced !== url ? replaced : undefined;
+}
+
+export function getCharacterSpineFallbackUrls(url: string): string[] {
+  const candidates: string[] = [];
+  const add = (candidate?: string) => {
+    if (candidate && candidate !== url && !candidates.includes(candidate)) {
+      candidates.push(candidate);
+    }
+  };
+  const upperUrl = uppercaseSpineIdInUrl(url);
+  add(upperUrl);
+  if (upperUrl) {
+    add(getR2AssetFallbackUrl(upperUrl));
+  }
+  add(getR2AssetFallbackUrl(url));
+  const alternateStoreUrl = getCharacterSpineFallbackUrl(url);
+  add(alternateStoreUrl);
+  if (alternateStoreUrl) {
+    add(getR2AssetFallbackUrl(alternateStoreUrl));
+  }
+  return candidates;
 }
 
 /**

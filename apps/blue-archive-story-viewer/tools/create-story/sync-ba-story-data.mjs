@@ -1,5 +1,7 @@
 import { assetDataDirectory, scenarioSchemaPath } from "./local-paths.mjs";
+import { syncPlayerExcelTablesFromUnpacked } from "./ba-character-catalog.mjs";
 import { spawnSync } from "child_process";
+import { resolveContainerRuntime, containerRunArgs, containerProxyUrl } from "./container-runtime.mjs";
 import fs from "fs";
 import path from "path";
 import url from "url";
@@ -16,7 +18,10 @@ const defaultSchemaPath =
 const defaultDataDir = assetDataDirectory();
 const defaultImage =
   process.env.BA_ASSET_DOWNLOADER_IMAGE ||
-  "ba-asset-downloader:v2.3.0";
+  "ba-asset-downloader:v3.0.0";
+const defaultRegion =
+  process.env.BA_REGION ||
+  "jp";
 const requiredTableFiles = [
   "ScenarioScriptDBSchema.json",
   "ScenarioModeDBSchema.json",
@@ -25,6 +30,11 @@ const requiredTableFiles = [
   "LocalizeDBSchema.json",
   "LocalizeEtcDBSchema.json",
   "ScenarioCharacterNameDBSchema.json",
+  "ScenarioBGNameDBSchema.json",
+  "BGMDBSchema.json",
+  "ScenarioTransitionDBSchema.json",
+  "ScenarioBGEffectDBSchema.json",
+  "ScenarioCharacterEmotionDBSchema.json",
 ];
 
 function loadEnvFile(envPath) {
@@ -61,13 +71,14 @@ function printUsage() {
 Options:
   --data-dir <dir>     host data root, default: BA_ASSET_DATA_DIR or ${defaultDataDir}
   --image <name>       downloader image, default: ${defaultImage}
-  --region <gl|jp>     server region, default: gl
+  --region <gl|jp>     server region, default: ${defaultRegion}
   --threads <n>        download worker count, default: 4
   --proxy <url>        HTTP proxy passed to the downloader
+  --table <name>       extra or override table name to export (repeatable)
   --skip-download      reuse an existing raw/Table/ExcelDB.db
   --help, -h           show this help
 
-The command downloads only ExcelDB.db and exports only the seven JSON tables
+The command downloads only ExcelDB.db and exports only the twelve JSON tables
 required by story import, event lookup and character resolution. It never downloads the full Table
 catalog payload.
 `);
@@ -85,9 +96,10 @@ function parseArgs(argv) {
   const args = {
     dataDir: defaultDataDir,
     image: defaultImage,
-    region: "gl",
+    region: defaultRegion,
     threads: 4,
     proxy: "",
+    tables: [],
     skipDownload: false,
     help: false,
   };
@@ -109,6 +121,9 @@ function parseArgs(argv) {
         break;
       case "--proxy":
         args.proxy = readOptionValue(argv, ++index, arg);
+        break;
+      case "--table":
+        args.tables.push(readOptionValue(argv, ++index, arg));
         break;
       case "--skip-download":
         args.skipDownload = true;
@@ -149,16 +164,6 @@ function run(command, args) {
   }
 }
 
-function dockerBaseArgs(args) {
-  return [
-    "run",
-    "--rm",
-    "-v",
-    `${args.dataDir}:/data`,
-    args.image,
-  ];
-}
-
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -167,36 +172,9 @@ function main() {
   }
 
   fs.mkdirSync(args.dataDir, { recursive: true });
-  if (!args.skipDownload) {
-    const downloadArgs = [
-      ...dockerBaseArgs(args),
-      "download",
-      "--region",
-      args.region,
-      "--threads",
-      String(args.threads),
-      "--resource-type",
-      "table",
-      "--search",
-      "ExcelDB",
-      "--raw-dir",
-      "/data/raw",
-      "--extract-dir",
-      "/data/extracted",
-      "--temp-dir",
-      "/data/temp",
-    ];
-    if (args.proxy) {
-      downloadArgs.push("--proxy", args.proxy);
-    }
-    run("docker", downloadArgs);
-  }
-
+  const runtime = resolveContainerRuntime();
   const extractArgs = [
-    "run",
-    "--rm",
-    "-v",
-    `${args.dataDir}:/data`,
+    ...containerRunArgs(runtime, args.dataDir),
     "--entrypoint",
     "uv",
     args.image,
@@ -206,6 +184,10 @@ function main() {
     "/opt/ba-story-tools/extract-story-tables.py",
     "--region",
     args.region,
+    "--threads",
+    String(args.threads),
+    "--workspace",
+    "/data",
     "--raw-dir",
     "/data/raw",
     "--extract-dir",
@@ -213,10 +195,16 @@ function main() {
     "--temp-dir",
     "/data/temp",
   ];
-  if (args.proxy) {
-    extractArgs.push("--proxy", args.proxy);
+  if (args.skipDownload) {
+    extractArgs.push("--skip-download");
   }
-  run("docker", extractArgs);
+  if (args.proxy) {
+    extractArgs.push("--proxy", containerProxyUrl(args.proxy));
+  }
+  for (const table of args.tables) {
+    extractArgs.push("--table", table);
+  }
+  run(runtime, extractArgs);
 
   const tableDir = path.join(
     args.dataDir,
@@ -224,7 +212,10 @@ function main() {
     "Table",
     "ExcelDB",
   );
-  const missingFiles = requiredTableFiles.filter(
+  const expectedFiles = args.tables.length > 0
+    ? args.tables.map(name => name.endsWith(".json") ? name : `${name}.json`)
+    : requiredTableFiles;
+  const missingFiles = expectedFiles.filter(
     fileName => !fs.existsSync(path.join(tableDir, fileName)),
   );
   if (missingFiles.length > 0) {
@@ -234,7 +225,9 @@ function main() {
     );
   }
   const schemaPath = path.join(tableDir, "ScenarioScriptDBSchema.json");
+  const syncedPlayerTables = syncPlayerExcelTablesFromUnpacked();
   console.log(`\nStory data ready: ${schemaPath}`);
+  console.log(`Synced ${syncedPlayerTables.length} player Excel tables.`);
 }
 
 try {

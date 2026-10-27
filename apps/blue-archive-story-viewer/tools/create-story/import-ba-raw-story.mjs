@@ -120,6 +120,7 @@ Options:
                          default: BA_L10N_BASE_URL or ${defaultBaL10nBaseUrl}
   --ba-l10n-source-kind <kind>
                          default: BA_L10N_SOURCE_KIND or ${defaultBaL10nSourceKind}
+  --source-mode <mode>   auto | global | jp (default: auto)
   --refresh-ba-l10n      refresh the local ba-l10n translation cache
   --no-ba-l10n           do not supplement missing translation fields
   --require-ba-l10n      compatibility flag; ba-l10n is required by default
@@ -183,6 +184,7 @@ function parseArgs(argv) {
     baL10nInput: "",
     baL10nBaseUrl: defaultBaL10nBaseUrl,
     baL10nSourceKind: defaultBaL10nSourceKind,
+    sourceMode: String(process.env.BA_STORY_SOURCE_MODE || "auto").toLowerCase(),
     refreshBaL10n: false,
     useBaL10n: process.env.BA_L10N_DISABLE !== "1",
     requireBaL10n: true,
@@ -234,6 +236,14 @@ function parseArgs(argv) {
       case "--ba-l10n-source-kind":
         args.baL10nSourceKind = readOptionValue(argv, ++index, arg);
         break;
+      case "--source-mode": {
+        const mode = readOptionValue(argv, ++index, arg).toLowerCase();
+        if (!["auto", "global", "jp"].includes(mode)) {
+          throw new Error(`--source-mode must be auto, global, or jp (received: ${mode})`);
+        }
+        args.sourceMode = mode;
+        break;
+      }
       case "--refresh-ba-l10n":
         args.refreshBaL10n = true;
         break;
@@ -607,17 +617,39 @@ async function main() {
   let content = rawSourceRows.map(row =>
     convertRawRow(row, args.storyId),
   );
+  if (args.sourceMode === "jp") {
+    args.useBaL10n = false;
+    for (const row of content) {
+      row.TextTw = "";
+      row.TextCn = "";
+      row.TextEn = "";
+      row.TextTh = "";
+    }
+  } else if (args.sourceMode === "auto") {
+    args.requireBaL10n = false;
+  }
   const baL10n = await supplementFromBaL10n(args, content, sourceGroupIds);
+  const hasGlobalText = content.some(row => row.TextTw || row.TextCn);
+  if (args.sourceMode === "global" && !hasGlobalText) {
+    throw new Error(
+      `Story ${args.storyId} has no Traditional/Simplified Chinese text in Global data source (ba-l10n). Use --source-mode jp instead.`,
+    );
+  }
+  const resolvedSourceMode = args.sourceMode === "jp"
+    ? "jp"
+    : hasGlobalText
+      ? "global"
+      : "jp";
   const subtitlePrefixes = normalizeStorySubtitlePrefixes(content, {
     fields: ["TextJp", "TextCn", "TextTw", "TextEn", "TextTh"],
   });
   if (subtitlePrefixes.changedRows) {
     console.log(`Removed scene headers from display text: ${subtitlePrefixes.changedRows} rows`);
   }
-  const characterNameMappings = args.workbenchRawImport
+  const characterNameMappings = args.workbenchRawImport || resolvedSourceMode === "jp"
     ? new Map()
     : await loadTraditionalToSimplifiedCharacterNameMap();
-  const openCc = args.workbenchRawImport
+  const openCc = args.workbenchRawImport || resolvedSourceMode === "jp"
     ? {
       filled: 0,
       mappedNameOccurrences: 0,
@@ -627,7 +659,7 @@ async function main() {
       ).length,
     }
     : fillMissingTextCnFromTextTw(content, characterNameMappings);
-  const normalizedCharacterNames = args.workbenchRawImport
+  const normalizedCharacterNames = args.workbenchRawImport || resolvedSourceMode === "jp"
     ? { changedRows: 0, mappedNameOccurrences: 0, mappedNames: 0 }
     : normalizeExistingTextCnCharacterNames(content, characterNameMappings);
 
@@ -637,22 +669,21 @@ async function main() {
   if (mainEpisode) {
     content = insertMainStoryBattleTransition(content, mainEpisode);
   }
-  const rawSourceName = content.some(
-    row => row.TextTw || row.TextEn || row.TextTh,
-  )
+  const rawSourceName = resolvedSourceMode === "global"
     ? "Blue Archive Global"
     : "Blue Archive JP";
   const supplementedFieldCount = baL10n
     ? Object.values(baL10n.stats.filled)
       .reduce((total, count) => total + count, 0)
     : 0;
-  const sourceName = supplementedFieldCount > 0
+  const sourceName = supplementedFieldCount > 0 && resolvedSourceMode === "global"
     ? `${rawSourceName} + ba-l10n.cnfast.top`
     : rawSourceName;
   const story = {
     proofreader: "",
     GroupId: Number(args.storyId),
     translator: sourceName,
+    sourceMode: resolvedSourceMode,
     content,
   };
   if (!args.workbenchRawImport) {

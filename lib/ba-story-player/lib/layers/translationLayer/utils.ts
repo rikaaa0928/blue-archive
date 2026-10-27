@@ -410,7 +410,7 @@ const NxTags: NxTagMap = {
   },
   log: {
     name: "log",
-    start: /^\[log=(.*?)]/i,
+    start: /^\[log(?:=(.*?))?]/i,
     end: /^\[\/log]/,
   },
   fontsize: null,

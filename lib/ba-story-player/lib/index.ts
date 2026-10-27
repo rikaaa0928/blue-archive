@@ -633,6 +633,7 @@ export const resourcesLoader = {
   audioLoadTaskList: [] as Promise<void>[],
   loadedList: [] as string[],
   audioUrls: new Set<string>(),
+  bgImageResolutionTasks: new Map<string, Promise<string>>(),
   popupImageResolutionTasks: new Map<string, Promise<string>>(),
   characterSpineResolutionTasks: new Map<string, Promise<string>>(),
   l2dSpineResolutionTasks: new Map<string, Promise<string>>(),
@@ -681,7 +682,7 @@ export const resourcesLoader = {
         }
       }
       //添加背景图片
-      this.checkAndAdd(unit.bg, "url");
+      this.checkAndAddBgImage(unit);
       //添加popupImage
       this.checkAndAddPopupImage(unit);
 
@@ -726,6 +727,7 @@ export const resourcesLoader = {
       if (!hasLoad) {
         this.loadedList.splice(0, this.loadedList.length);
         this.audioUrls.clear();
+        this.bgImageResolutionTasks.clear();
         this.popupImageResolutionTasks.clear();
         this.characterSpineResolutionTasks.clear();
         this.l2dSpineResolutionTasks.clear();
@@ -737,6 +739,7 @@ export const resourcesLoader = {
       this.audioLoadTaskList.splice(0, this.audioLoadTaskList.length);
       this.loadedList.splice(0, this.loadedList.length);
       this.audioUrls.clear();
+      this.bgImageResolutionTasks.clear();
       this.popupImageResolutionTasks.clear();
       this.characterSpineResolutionTasks.clear();
       this.l2dSpineResolutionTasks.clear();
@@ -763,18 +766,74 @@ export const resourcesLoader = {
     }
   },
 
+  checkAndAddBgImage(unit: StoryUnit) {
+    const primaryUrl = unit.bg?.url;
+    if (!primaryUrl) {
+      return;
+    }
+
+    let resolutionTask = this.bgImageResolutionTasks.get(primaryUrl);
+    if (!resolutionTask) {
+      resolutionTask = (async () => {
+        let primaryFailure: unknown;
+        try {
+          await checkloadAssetAlias(primaryUrl, primaryUrl, false);
+          return primaryUrl;
+        } catch (error) {
+          primaryFailure = error;
+        }
+
+        const fallbackUrl = utils.getR2AssetFallbackUrl(primaryUrl);
+        if (!fallbackUrl) {
+          console.error(
+            `[bg fallback] no fallback candidate for ${primaryUrl}`,
+            primaryFailure
+          );
+          throw primaryFailure;
+        }
+
+        console.warn(
+          `[bg fallback] ${primaryUrl} failed; trying ${fallbackUrl}`
+        );
+        try {
+          await checkloadAssetAlias(fallbackUrl, fallbackUrl, false);
+        } catch (fallbackFailure) {
+          console.error(
+            `[bg fallback] both candidates failed: ${primaryUrl} -> ${fallbackUrl}`,
+            primaryFailure,
+            fallbackFailure
+          );
+          eventBus.emit("oneResourceLoaded", {
+            type: "fail",
+            resourceName: fallbackUrl.substring(fallbackUrl.lastIndexOf("/") + 1),
+          });
+          throw fallbackFailure;
+        }
+        console.info(`[bg fallback] resolved ${fallbackUrl}`);
+        return fallbackUrl;
+      })();
+      this.bgImageResolutionTasks.set(primaryUrl, resolutionTask);
+    }
+
+    this.loadTaskList.push(
+      resolutionTask.then(resolvedUrl => {
+        if (unit.bg) {
+          unit.bg.url = resolvedUrl;
+        }
+      })
+    );
+  },
+
   /**
    * Load a character Spine from its routed store, falling back to the other
-   * known store on HTTP, atlas, or skeleton parsing failures. Every occurrence
-   * of the same URL shares one resolution task and is updated to the URL that
-   * actually loaded successfully before playback begins.
+   * known store and R2 fallback pool on HTTP, atlas, or skeleton parsing failures.
    */
   checkAndAddCharacterSpine(character: Character) {
     const primaryUrl = character.spineUrl;
     let resolutionTask = this.characterSpineResolutionTasks.get(primaryUrl);
     if (!resolutionTask) {
       resolutionTask = (async () => {
-        let primaryFailure: unknown;
+        let lastFailure: unknown;
         try {
           await loadAssetAlias(
             String(character.CharacterName),
@@ -783,39 +842,43 @@ export const resourcesLoader = {
           );
           return primaryUrl;
         } catch (error) {
-          primaryFailure = error;
+          lastFailure = error;
         }
 
-        const fallbackUrl = utils.getCharacterSpineFallbackUrl(primaryUrl);
-        if (!fallbackUrl) {
+        const fallbackUrls = utils.getCharacterSpineFallbackUrls(primaryUrl);
+        if (fallbackUrls.length === 0) {
           console.error(
             `[character Spine fallback] no fallback candidate for ${primaryUrl}`,
-            primaryFailure
+            lastFailure
           );
-          throw primaryFailure;
+          throw lastFailure;
         }
 
-        console.warn(
-          `[character Spine fallback] ${primaryUrl} failed; trying ${fallbackUrl}`
-        );
-        try {
-          await loadAssetAlias(fallbackUrl, fallbackUrl, false);
-        } catch (fallbackFailure) {
-          console.error(
-            `[character Spine fallback] both candidates failed: ${primaryUrl} -> ${fallbackUrl}`,
-            primaryFailure,
-            fallbackFailure
+        for (const fallbackUrl of fallbackUrls) {
+          console.warn(
+            `[character Spine fallback] ${primaryUrl} failed; trying ${fallbackUrl}`
           );
-          eventBus.emit("oneResourceLoaded", {
-            type: "fail",
-            resourceName: fallbackUrl.substring(
-              fallbackUrl.lastIndexOf("/") + 1
-            ),
-          });
-          throw fallbackFailure;
+          try {
+            await loadAssetAlias(fallbackUrl, fallbackUrl, false);
+            console.info(`[character Spine fallback] resolved ${fallbackUrl}`);
+            return fallbackUrl;
+          } catch (fallbackFailure) {
+            lastFailure = fallbackFailure;
+          }
         }
-        console.info(`[character Spine fallback] resolved ${fallbackUrl}`);
-        return fallbackUrl;
+
+        const lastFallback = fallbackUrls[fallbackUrls.length - 1];
+        console.error(
+          `[character Spine fallback] all candidates failed for ${primaryUrl}`,
+          lastFailure
+        );
+        eventBus.emit("oneResourceLoaded", {
+          type: "fail",
+          resourceName: lastFallback.substring(
+            lastFallback.lastIndexOf("/") + 1
+          ),
+        });
+        throw lastFailure;
       })();
       this.characterSpineResolutionTasks.set(primaryUrl, resolutionTask);
     }
@@ -829,8 +892,8 @@ export const resourcesLoader = {
 
   /**
    * Keep the shared game-resource CDN as the primary L2D source. If a known
-   * story background is missing there, retry with the Viewer-owned copy that
-   * is served by the local Vite server or Cloudflare Pages deployment.
+   * story background is missing there, retry with the R2 fallback pool or
+   * Viewer-owned copy.
    */
   checkAndAddL2dSpine(unit: StoryUnit) {
     if (!unit.l2d) {
@@ -850,8 +913,8 @@ export const resourcesLoader = {
           primaryFailure = error;
         }
 
-        const sharedFallbackUrl = utils.getCharacterSpineFallbackUrl(primaryUrl);
-        if (sharedFallbackUrl) {
+        const sharedFallbackUrls = utils.getCharacterSpineFallbackUrls(primaryUrl);
+        for (const sharedFallbackUrl of sharedFallbackUrls) {
           console.warn(
             `[L2D Spine fallback] ${primaryUrl} failed; trying shared fallback ${sharedFallbackUrl}`
           );
@@ -908,9 +971,8 @@ export const resourcesLoader = {
   },
 
   /**
-   * Resolve popup filenames before playback. Story data normally uses a
-   * lowercase `popup` prefix, but a few object-storage keys use `Popup`.
-   * Repeated story units share one resolution task and receive the resolved URL.
+   * Resolve popup filenames before playback, falling back to uppercase `Popup`
+   * and R2 fallback pool URLs.
    */
   checkAndAddPopupImage(unit: StoryUnit) {
     const primaryUrl = unit.PopupFileName;
@@ -921,42 +983,46 @@ export const resourcesLoader = {
     let resolutionTask = this.popupImageResolutionTasks.get(primaryUrl);
     if (!resolutionTask) {
       resolutionTask = (async () => {
-        let primaryFailure: unknown;
+        let lastFailure: unknown;
         try {
           await checkloadAssetAlias(primaryUrl, primaryUrl, false);
           return primaryUrl;
         } catch (error) {
-          primaryFailure = error;
+          lastFailure = error;
         }
 
-        const fallbackUrl = utils.getPopupImageFallbackUrl(primaryUrl);
-        if (!fallbackUrl) {
+        const fallbackUrls = utils.getPopupImageFallbackUrls(primaryUrl);
+        if (fallbackUrls.length === 0) {
           console.error(
             `[popup fallback] no fallback candidate for ${primaryUrl}`,
-            primaryFailure
+            lastFailure
           );
-          throw primaryFailure;
+          throw lastFailure;
         }
 
-        console.warn(
-          `[popup fallback] ${primaryUrl} failed; trying ${fallbackUrl}`
-        );
-        try {
-          await checkloadAssetAlias(fallbackUrl, fallbackUrl, false);
-        } catch (fallbackFailure) {
-          console.error(
-            `[popup fallback] both candidates failed: ${primaryUrl} -> ${fallbackUrl}`,
-            primaryFailure,
-            fallbackFailure
+        for (const fallbackUrl of fallbackUrls) {
+          console.warn(
+            `[popup fallback] ${primaryUrl} failed; trying ${fallbackUrl}`
           );
-          eventBus.emit("oneResourceLoaded", {
-            type: "fail",
-            resourceName: fallbackUrl.substring(fallbackUrl.lastIndexOf("/") + 1),
-          });
-          throw fallbackFailure;
+          try {
+            await checkloadAssetAlias(fallbackUrl, fallbackUrl, false);
+            console.info(`[popup fallback] resolved ${fallbackUrl}`);
+            return fallbackUrl;
+          } catch (fallbackFailure) {
+            lastFailure = fallbackFailure;
+          }
         }
-        console.info(`[popup fallback] resolved ${fallbackUrl}`);
-        return fallbackUrl;
+
+        const lastFallback = fallbackUrls[fallbackUrls.length - 1];
+        console.error(
+          `[popup fallback] all candidates failed for ${primaryUrl}`,
+          lastFailure
+        );
+        eventBus.emit("oneResourceLoaded", {
+          type: "fail",
+          resourceName: lastFallback.substring(lastFallback.lastIndexOf("/") + 1),
+        });
+        throw lastFailure;
       })();
       this.popupImageResolutionTasks.set(primaryUrl, resolutionTask);
     }

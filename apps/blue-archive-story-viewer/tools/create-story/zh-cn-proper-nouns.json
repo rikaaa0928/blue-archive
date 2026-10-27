@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "sources": {
     "official-cn": {
       "name": "Blue Archive CN official website",
@@ -8,109 +8,396 @@
     "translator-cheatsheet": {
       "name": "ba-archive translator cheatsheet",
       "url": "https://github.com/ba-archive/translator-cheatsheet/blob/master/public/dictionary.json",
+      "rawUrl": "https://raw.githubusercontent.com/ba-archive/translator-cheatsheet/master/public/dictionary.json",
       "revision": "c1794d6f88e6f6cfcadba656677d7f48ee121a75"
+    },
+    "project-babel": {
+      "name": "ba-archive project-BAbel translation guidelines & terminology",
+      "url": "https://github.com/ba-archive/project-BAbel",
+      "termsUrls": {
+        "characters": "https://raw.githubusercontent.com/ba-archive/project-BAbel/master/docs/terms/characters.md",
+        "placesAndCircles": "https://raw.githubusercontent.com/ba-archive/project-BAbel/master/docs/terms/places-and-circles.md",
+        "chapters": "https://raw.githubusercontent.com/ba-archive/project-BAbel/master/docs/terms/chapters.md",
+        "eventsAndGacha": "https://raw.githubusercontent.com/ba-archive/project-BAbel/master/docs/terms/events-and-gacha.md"
+      }
     },
     "viewer-community-data": {
       "name": "ba-archive story viewer student catalog",
       "url": "https://github.com/ba-archive/blue-archive/blob/main/apps/blue-archive-story-viewer/public/config/yaml/students.yaml"
+    },
+    "gamekee-ba-wiki": {
+      "name": "GameKee Blue Archive Wiki (Playable Students, NPCs & Event History)",
+      "url": "https://www.gamekee.com/ba",
+      "entryIds": {
+        "playableStudents": 49443,
+        "npcsAndSatellites": 107619,
+        "jpEventHistory": 195710,
+        "globalEventHistory": 195711,
+        "cnEventHistory": 195718
+      }
+    },
+    "schaledb": {
+      "name": "SchaleDB localization & student data",
+      "url": "https://github.com/SchaleDB/SchaleDB/tree/main/data"
     }
   },
   "entries": [
     {
       "traditional": ["奇普托斯"],
+      "japanese": ["キヴォトス"],
       "simplified": "基沃托斯",
       "category": "world",
       "source": "official-cn"
     },
     {
+      "traditional": ["夏萊"],
+      "japanese": ["シャーレ", "連邦捜査部シャーレ"],
+      "simplified": "夏莱",
+      "category": "world",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["聯邦學生會"],
+      "japanese": ["連邦生徒会"],
+      "simplified": "联邦学生会",
+      "category": "world",
+      "source": "project-babel"
+    },
+    {
       "traditional": ["格黑娜學園"],
+      "japanese": ["ゲヘナ学園"],
       "simplified": "格黑娜学园",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["三一綜合學園", "聖三一綜合學園"],
+      "japanese": ["トリニティ総合学園"],
       "simplified": "圣三一综合学园",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["千年科學學園"],
+      "japanese": ["ミレニアムサイエンススクール"],
       "simplified": "千年科技学院",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["阿拜多斯高中", "阿拜多斯高級中學", "阿拜多斯高等中學"],
+      "japanese": ["アビドス高等学校"],
       "simplified": "阿比多斯高级中学",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["山海經高級中學"],
+      "japanese": ["山海経高級中学校"],
       "simplified": "山海经高级中学",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["百鬼夜行聯合學園"],
+      "japanese": ["百鬼夜行連合学院"],
       "simplified": "百鬼夜行联合学院",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["赤冬聯邦學園"],
+      "japanese": ["レッドウィンター連邦学園"],
       "simplified": "红冬联邦学园",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["女武神警察學園"],
+      "japanese": ["ヴァルキューレ警察学校"],
       "simplified": "瓦尔基里警察学校",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["SRT特殊學園"],
+      "japanese": ["SRT特殊学園"],
       "simplified": "SRT特殊学园",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["奧利斯分校"],
+      "japanese": ["アリウス分校"],
       "simplified": "阿里乌斯分校",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["克洛盧斯學園", "克洛諾斯學園"],
+      "japanese": ["クロノススクール"],
       "simplified": "克洛诺斯学院",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["狂獵藝術學院", "狂野亨特藝術學園"],
+      "japanese": ["ワイルドハント芸術学院"],
       "simplified": "狂猎艺术学院",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["高地人鐵道學園"],
+      "japanese": ["ハイランダー鉄道学園"],
       "simplified": "海兰德铁道学园",
       "category": "school",
       "source": "viewer-community-data"
     },
     {
+      "traditional": ["奧德賽海洋高等學院"],
+      "japanese": ["オデュッセイア海洋高等学校"],
+      "simplified": "奥德赛海洋高等学院",
+      "category": "school",
+      "source": "gamekee-ba-wiki"
+    },
+    {
       "traditional": ["柵川中學"],
+      "japanese": ["柵川中学"],
       "simplified": "栅川中学",
       "category": "school",
       "source": "translator-cheatsheet"
     },
     {
       "traditional": ["常盤台中學"],
+      "japanese": ["常盤台中学"],
       "simplified": "常盘台中学",
       "category": "school",
       "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["對策委員會"],
+      "japanese": ["対策委員会"],
+      "simplified": "对策委员会",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["萬魔殿"],
+      "japanese": ["パンデモニウム・ソサエティー", "万魔殿"],
+      "simplified": "万魔殿",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["風紀委員會"],
+      "japanese": ["風紀委員会"],
+      "simplified": "风纪委员会",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["美食研究會"],
+      "japanese": ["美食研究会"],
+      "simplified": "美食研究会",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["溫泉開發部"],
+      "japanese": ["温泉開発部"],
+      "simplified": "温泉开发部",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["急救醫學部"],
+      "japanese": ["救急医学部"],
+      "simplified": "急救医学部",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["茶會"],
+      "japanese": ["ティーパーティー"],
+      "simplified": "茶会",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["補課部"],
+      "japanese": ["補習授業部"],
+      "simplified": "补习部",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["正義實現委員會"],
+      "japanese": ["正義実現委員会"],
+      "simplified": "正义实现委员会",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["救護騎士團"],
+      "japanese": ["救護騎士団"],
+      "simplified": "救护骑士团",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["修女會"],
+      "japanese": ["シスターフッド"],
+      "simplified": "修女会",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["放學後甜點部"],
+      "japanese": ["放課後スイーツ部"],
+      "simplified": "放学后甜点部",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["研討會"],
+      "japanese": ["セミナー"],
+      "simplified": "研讨会",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["遊戲開發部"],
+      "japanese": ["ゲーム開発部"],
+      "simplified": "游戏开发部",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["特異現象搜查部"],
+      "japanese": ["特異現象捜査部"],
+      "simplified": "特异现象搜查部",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["真理部"],
+      "japanese": ["ヴェリタス"],
+      "simplified": "真理部",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["工程部"],
+      "japanese": ["エンジニア部"],
+      "simplified": "工程部",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["陰陽部"],
+      "japanese": ["陰陽部"],
+      "simplified": "阴阳部",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["百花繚亂紛爭調停委員會"],
+      "japanese": ["百花繚乱紛争調停委員会"],
+      "simplified": "百花缭乱纷争调停委员会",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["忍術研究部"],
+      "japanese": ["忍術研究部"],
+      "simplified": "忍术研究部",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["玄龍門"],
+      "japanese": ["玄龍門", "玄竜門"],
+      "simplified": "玄龙门",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["玄武商會"],
+      "japanese": ["玄武商会"],
+      "simplified": "玄武商会",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["鍊丹術研究會"],
+      "japanese": ["錬丹術研究会"],
+      "simplified": "炼丹术研究会",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["赤冬事務局"],
+      "japanese": ["レッドウィンター事務局"],
+      "simplified": "红冬事务局",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["工務部"],
+      "japanese": ["工務部"],
+      "simplified": "工务部",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["知識解放戰線"],
+      "japanese": ["知識解放戦線"],
+      "simplified": "知识解放战线",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["227號特別班"],
+      "japanese": ["227号特別クラス"],
+      "simplified": "227号特别班",
+      "category": "club",
+      "source": "translator-cheatsheet"
+    },
+    {
+      "traditional": ["183號特別班"],
+      "japanese": ["183号特別クラス"],
+      "simplified": "183号特别班",
+      "category": "club",
+      "source": "gamekee-ba-wiki"
+    },
+    {
+      "traditional": ["神秘學研究會"],
+      "japanese": ["オカルト研究会"],
+      "simplified": "神秘学研究会",
+      "category": "club",
+      "source": "gamekee-ba-wiki"
+    },
+    {
+      "traditional": ["舍監隊"],
+      "japanese": ["寮監隊"],
+      "simplified": "舍监队",
+      "category": "club",
+      "source": "gamekee-ba-wiki"
+    },
+    {
+      "traditional": ["三叉戟"],
+      "japanese": ["トライデント"],
+      "simplified": "三叉戟",
+      "category": "club",
+      "source": "gamekee-ba-wiki"
+    },
+    {
+      "traditional": ["游輪運營部"],
+      "japanese": ["クルーズ運営部"],
+      "simplified": "游轮运营部",
+      "category": "club",
+      "source": "gamekee-ba-wiki"
     }
   ]
 }

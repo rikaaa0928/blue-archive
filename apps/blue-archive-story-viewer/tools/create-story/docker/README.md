@@ -1,188 +1,51 @@
-# Blue Archive 剧情 Table 下载容器
+# 剧情数据与缺失资源提取容器
 
-本目录把
-[`ZM-Kimu/Blue-Archive-Asset-Downloader`](https://github.com/ZM-Kimu/Blue-Archive-Asset-Downloader)
-固定在 `v2.3.0`，封装成 Linux/arm64 可运行的 Docker 镜像。默认剧情工作流使用
-国际服（`gl`）数据。
+项目脚本在本机 Docker 或 Podman 容器中调用固定版本
+`ZM-Kimu/Blue-Archive-Asset-Downloader v3.0.0`，默认使用日服 `jp`。
+不依赖在线解包服务；首次运行仍需从游戏服务器获取客户端、元数据和资源包。
 
-剧情流水线继续默认使用 GL，而不是 JP：精准模式下两者都只处理 ExcelDB，但
-GL catalog 可直接获取，并且同一张剧情表已经包含官方日文、繁中、英文和泰文；
-JP 需要额外的客户端 bootstrap，导入后也要从外部补更多语言。综合下载、处理和
-翻译补全次数，GL 的总压力更小。
+## 构建
 
-## 推荐操作
+在仓库根目录运行（Linux amd64 和 arm64 均使用宿主机原生架构）：
 
-在仓库根目录构建镜像：
-
-```bash
-docker build \
-  -t ba-asset-downloader:v2.3.0 \
-  apps/blue-archive-story-viewer/tools/create-story/docker
+```sh
+podman build -t ba-asset-downloader:v3.0.0 apps/blue-archive-story-viewer/tools/create-story/docker
 ```
 
-然后进入应用目录，运行项目封装：
+Docker 用户将 `podman` 换为 `docker`。镜像从公开 .NET SDK 和 uv 镜像构建，
+无需预先存在旧版下载器镜像。构建包含 Git、Python、UnityPy 和 LibCpp2IL。
 
-```bash
-cd apps/blue-archive-story-viewer
-pnpm sync-ba-story-data
+## 剧情表
+
+```sh
+pnpm -C apps/blue-archive-story-viewer sync-ba-story-data
+pnpm -C apps/blue-archive-story-viewer sync-ba-story-data --skip-download
+pnpm -C apps/blue-archive-story-viewer sync-ba-story-data --region gl --table ScenarioModeDBSchema
 ```
 
-默认数据目录来自：
+入口只下载 ExcelDB，默认导出 12 张剧情、本地化与播放器配置表。
+`--table` 可重复，指定后仅导出指定表。`--skip-download` 复用数据库，
+必要的密钥／schema 准备仍可能联网。JSON 写入临时文件后原子替换。
 
-1. `BA_ASSET_DATA_DIR`；
-2. `BA_SCENARIO_SCHEMA_PATH` 向上推导的数据根目录；
-3. `/Volumes/storage/ba-asset-data-global`。
+资源目录由 `BA_ASSET_DATA_DIR`、`BA_SCENARIO_SCHEMA_PATH` 或项目默认路径解析。
+产物为 `<data-dir>/extracted/Table/ExcelDB/*.json`。
+数据库、解密临时文件和运行缓存应保留在忽略目录中，不提交 Git。
 
-常用参数：
+## 缺失资源
 
-```bash
-pnpm sync-ba-story-data \
-  --data-dir /absolute/path/ba-asset-data-global \
-  --image ba-asset-downloader:v2.3.0 \
-  --region gl \
-  --threads 4
-```
+`ensure-story-base-assets.mjs <story.json> --check-only` 检查 CDN/R2 可用性。
+去掉 `--check-only` 会同步播放器表，按需调用 `extract-story-assets.py`
+下载／解包背景、Spine、弹窗和音频并上传 R2；需要 R2 环境配置。
 
-已经存在 `raw/Table/ExcelDB.db` 时，只重新生成目标 JSON：
+## 容器与代理配置
 
-```bash
-pnpm sync-ba-story-data --skip-download
-```
+自动优先选择 Docker，其次 Podman；可用 `BA_CONTAINER_RUNTIME` 指定可执行文件。
+镜像通过 `BA_ASSET_DOWNLOADER_IMAGE` 覆盖（底库入口兼容 `BA_DOWNLOADER_IMAGE`）。
+Podman 绑定目录使用 SELinux 标签与 rootless UID 映射，以便宿主用户读取产物。
+底库提取使用 `HTTPS_PROXY` / `HTTP_PROXY`；表同步使用 `--proxy`。
+本机回环代理在容器内转换为 `host.docker.internal`，未配置时直接联网。
 
-完成后的主文件为：
+## 升级验证
 
-```text
-<data-dir>/extracted/Table/ExcelDB/ScenarioScriptDBSchema.json
-```
-
-## 精准下载与提取设计
-
-不要使用下面这种全量 Table 同步作为日常剧情更新方式：
-
-```bash
-ba-downloader sync --region gl --resource-type table
-```
-
-GL catalog 中的 `table` 不只是 Excel 数据库，还包含数千个战斗地图、Raid、
-Ground 和测试关卡 ZIP。全量同步会下载、并发解析这些与剧情 JSON 无关的文件。
-
-项目封装把流程拆成两步。
-
-### 1. 只下载 ExcelDB
-
-`sync-ba-story-data.mjs` 调用上游：
-
-```bash
-ba-downloader download \
-  --region gl \
-  --resource-type table \
-  --search ExcelDB
-```
-
-上游的 `ResourceQueryService.search_name()` 在下载前按 catalog 资源路径过滤。
-因此真正进入下载器的 Table 资源只有 `ExcelDB.db`，不会下载整个 Table catalog
-的 payload。
-
-### 2. 只导出剧情所需数据库表
-
-上游原生：
-
-```bash
-ba-downloader extract --region gl --resource-type table --search ExcelDB
-```
-
-虽然只读取一个数据库，却会导出 ExcelDB 中的全部表。项目内的
-`extract-story-tables.py` 复用上游已固定版本的以下能力：
-
-- GL/JP runtime package 和 IL2CPP schema 准备；
-- GL/JP SQLCipher key provider；
-- SQLCipher 页级 HMAC 校验和解密；
-- FlatBuffer/MemoryPack 数据解析；
-- `TableExtractor.process_db_file(..., table_name=...)` 的单表读取。
-
-工具只导出：
-
-```text
-ScenarioScriptDBSchema.json
-ScenarioModeDBSchema.json
-EventContentScenarioDBSchema.json
-EventContentSeasonDBSchema.json
-LocalizeDBSchema.json
-LocalizeEtcDBSchema.json
-ScenarioCharacterNameDBSchema.json
-```
-
-它们分别提供完整剧情帧、主线章节与前后剧情分组、活动与 GroupId 关系、活动/复刻元数据、
-常规本地化文本、补充本地化文本和角色脚本哈希/多语言显示名。剧情导入、活动查询及角色解析
-不需要其余 ExcelDB 表。
-
-每张 JSON 先写入 `.json.tmp`，完成后再原子替换正式文件，避免中断时留下半个
-JSON。
-
-## 首次运行和缓存
-
-第一次在全新数据目录运行时仍需要下载当前 GL XAPK。原因不是提取剧情资源本身，
-而是上游必须从客户端 IL2CPP 元数据生成与当前版本匹配的
-`FlatBufferData`/`MemoryPackData` schema。
-
-后续运行会复用：
-
-```text
-raw/Table/ExcelDB.db
-temp/<客户端版本>/Runtime/
-extracted/Dumps/
-extracted/FlatBufferData/
-extracted/MemoryPackData/
-```
-
-因此通常只需更新 ExcelDB 并重新导出七张表。`--skip-download` 完全跳过 catalog
-资源下载，但 SQLCipher key 获取和必要的 schema 准备仍可能联网。
-`temp/SQLCipher/` 是本次运行生成的明文临时数据库位置，不视为跨运行缓存。
-
-## 密钥和安全边界
-
-- GL SQLCipher key 由上游 `GlSqlCipherKeyProvider` 获取。
-- 工具不打印、不保存 key。
-- 解密后的临时 SQLite 可能位于 `<data-dir>/temp/SQLCipher/`。
-- `raw`、`temp`、`extracted` 和其中的数据库均不得提交进 Git。
-- `--sqlcipher-key-hex` 没有暴露在项目封装中；如需离线覆盖，应先评估密钥保存
-  风险，再扩展命令。
-
-## 文件说明
-
-| 文件 | 作用 |
-| --- | --- |
-| `Dockerfile` | 构建固定上游版本和运行环境，并把精准提取工具装入镜像 |
-| `extract-story-tables.py` | 复用上游内部接口，只导出七张剧情相关表 |
-| `../sync-ba-story-data.mjs` | 宿主机入口，编排精准下载、容器提取和产物检查 |
-
-## 上游升级注意事项
-
-`extract-story-tables.py` 使用了上游 Python 内部 API，而不是稳定 CLI，因此
-`Dockerfile` 必须固定 `UPSTREAM_REF`。升级上游版本时至少验证：
-
-1. `AppSettings` 和 region profile 构造仍兼容；
-2. `TableExtractor.from_context()` 与 `process_db_file(table_name=...)` 仍存在；
-3. GL SQLCipher resolver 仍由 table profile 注入；
-4. 七张 JSON 均可完整解析；
-5. `find-event-story` 名称查询、活动 ID 查询和 GroupId 反查正常；
-6. `import-ba-raw-story --dry-run` 能读取新 `ScenarioScriptDBSchema.json`。
-
-如果这些内部 API 发生变化，优先给上游贡献“按数据库表名导出”的正式 CLI
-参数；不要在项目内重新实现 SQLCipher 或 MemoryPack 协议。
-
-## 当前版本验证记录
-
-验证环境：`v2.3.0` 镜像、GL 客户端 `1.90.439170`、Linux/arm64。
-
-| 方式 | 导出范围 | 耗时 | 产物大小 |
-| --- | ---: | ---: | ---: |
-| 上游原生 `extract --search ExcelDB` | ExcelDB 全部 408 张表 | 约 293 秒 | 约 689 MiB |
-| 项目精准提取，复用已生成 schema | 上述 5 张表 | 约 99 秒 | 约 275 MiB |
-
-精准产物均通过 JSON 解析；五个文件与上游全量提取的对应文件内容逐字节一致，
-仅项目工具统一补了末尾换行。包含解析 schema 的完整精准输出目录约 388 MiB。
-
-此前验证过 GL catalog 的全量 `table` 同步会选中 6,237 个原始文件，并处理大量
-无关 ZIP；它不是剧情更新的必要步骤。当前封装的下载阶段在 catalog 过滤后只把
-`ExcelDB.db` 交给下载器。
+Python 脚本依赖上游内部 API。升级时需验证两个提取入口、真实单表导出、
+背景／Spine 提取、JSON 可解析性及宿主文件权限。

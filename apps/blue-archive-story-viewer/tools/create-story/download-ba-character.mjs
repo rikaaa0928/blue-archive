@@ -136,8 +136,19 @@ function characterAliases(character) {
     .filter(Boolean);
 }
 
+const knownGameKeeNameOverrides = new Map([
+  ["庚", "鹿江"],
+  ["俪舒", "丽情"],
+  ["美叶", "美代"],
+  ["绸", "䌷"],
+  ["玛利娜", "玛丽娜"],
+  ["心花", "木乃香"],
+]);
+
 export function searchCharacter(characters, keyword) {
-  const normalizedKeyword = normalizeText(keyword);
+  const rawKeyword = String(keyword || "").trim();
+  const mappedKeyword = knownGameKeeNameOverrides.get(rawKeyword) || rawKeyword;
+  const normalizedKeyword = normalizeText(mappedKeyword);
   const canonicalMatches = characters.filter(
     character => normalizeText(character.name) === normalizedKeyword,
   );
@@ -151,6 +162,11 @@ export function searchCharacter(characters, keyword) {
   let aliasMatches = characters.filter(character =>
     characterAliases(character).map(normalizeText).includes(normalizedKeyword),
   );
+  if (aliasMatches.length === 0 && /^[\u30A0-\u30FFー]{2,}$/u.test(rawKeyword)) {
+    aliasMatches = characters.filter(character =>
+      characterAliases(character).some(alias => alias.endsWith(rawKeyword)),
+    );
+  }
   if (aliasMatches.length > 1) {
     const baseCharacters = aliasMatches.filter(
       character => !/\(.*\)|（.*）/u.test(character.name),
@@ -591,6 +607,12 @@ export async function downloadCharacter(name, outputBase, { referencesOnly = fal
     path.join(outputDir, "summary.json"),
     `${JSON.stringify(summary, null, 2)}\n`,
   );
+  const requestedDir = path.resolve(outputBase, sanitizeFilename(outputName || name));
+  if (requestedDir !== outputDir && !fs.existsSync(requestedDir)) {
+    try {
+      fs.symlinkSync(path.basename(outputDir), requestedDir, "dir");
+    } catch {}
+  }
   console.log(`\n═══ 全部完成！输出目录: ${outputDir} ═══`);
 }
 

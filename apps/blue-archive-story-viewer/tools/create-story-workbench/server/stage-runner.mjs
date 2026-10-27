@@ -6,7 +6,11 @@ import { pathToFileURL } from "node:url";
 import {
   getPlayerCharacterId,
   loadTraditionalToSimplifiedCharacterNameMap,
+  syncPlayerExcelTablesFromUnpacked,
 } from "../../create-story/ba-character-catalog.mjs";
+import {
+  inspectGlobalStoryAvailability,
+} from "../../create-story/ba-l10n-translations.mjs";
 import {
   extractVoiceLines,
   fetchCharacterList,
@@ -75,6 +79,9 @@ import {
 import { registerNextEpisodeCover } from "./lib/next-episode-cover.mjs";
 
 function playerCharacterNameByKey() {
+  try {
+    syncPlayerExcelTablesFromUnpacked();
+  } catch {}
   const tablePath = path.join(localFilesRoot, "player-data", "ScenarioCharacterNameExcelTable.json");
   const payload = readJson(tablePath, []);
   const rows = Array.isArray(payload) ? payload : payload.content ?? payload.DataList ?? [];
@@ -116,10 +123,12 @@ function reviewedTtsSkippedIndices(workspace, story) {
 
 async function rawImport(workspace, params, jobDirectory) {
   const output = temporaryStoryPath(jobDirectory, "raw-import-story");
+  const requestedSourceMode = String(params.sourceMode || "auto").toLowerCase();
   const args = [
     cli("import-ba-raw-story.mjs"),
     workspace.identity.storyId,
     "--type", workspace.identity.type,
+    "--source-mode", requestedSourceMode,
     "--output", output,
     "--workbench-raw-import",
     "--force",
@@ -132,16 +141,22 @@ async function rawImport(workspace, params, jobDirectory) {
   return createRevision(workspace.id, {
     stage: "raw-import",
     story,
-    result: { importedAt: nowIso(), source: "raw-table-plus-ba-l10n" },
+    result: {
+      importedAt: nowIso(),
+      source: story.sourceMode === "jp" ? "raw-table-jp" : "raw-table-plus-ba-l10n",
+      sourceMode: story.sourceMode || "global",
+    },
   });
 }
 
 async function productionPrepare(workspace, params, jobDirectory) {
   const output = temporaryStoryPath(jobDirectory, "production-base-import");
+  const requestedSourceMode = String(params.sourceMode || "auto").toLowerCase();
   const args = [
     cli("import-ba-raw-story.mjs"),
     workspace.identity.storyId,
     "--type", workspace.identity.type,
+    "--source-mode", requestedSourceMode,
     "--output", output,
     "--workbench-raw-import",
     "--force",
@@ -151,20 +166,40 @@ async function productionPrepare(workspace, params, jobDirectory) {
   if (params.baL10nInput) args.push("--ba-l10n-input", String(params.baL10nInput));
   run(process.execPath, args);
   const importedStory = readJson(output);
+  const sourceAvailability = await inspectGlobalStoryAvailability({
+    storyId: workspace.identity.storyId,
+  });
+  const resolvedSourceMode = importedStory.sourceMode ||
+    (sourceAvailability.globalAvailable ? "global" : "jp");
   const existingPath = publicStoryPath(workspace.identity);
   const existingStory = readJson(existingPath, null);
   const baseline = adoptExistingStoryBaseline(importedStory, existingStory);
   const story = baseline.story;
+  story.sourceMode = resolvedSourceMode;
   const baselineCompletion = inspectExistingTrackCompletion(story);
-  const mappings = await loadTraditionalToSimplifiedCharacterNameMap();
-  const fill = fillMissingTextCnFromTextTw(story.content, mappings);
-  const names = normalizeExistingTextCnCharacterNames(story.content, mappings);
-  markOpenCcTranslationSource(story, fill);
+  let fill = {
+    filled: 0,
+    mappedNameOccurrences: 0,
+    mappedNames: 0,
+    missingTextTwOnDisplayTextRows: story.content.filter(
+      row => row.TextJp && !row.TextCn && !row.TextTw,
+    ).length,
+  };
+  let names = { changedRows: 0, mappedNameOccurrences: 0, mappedNames: 0 };
+  if (resolvedSourceMode !== "jp") {
+    const mappings = await loadTraditionalToSimplifiedCharacterNameMap();
+    fill = fillMissingTextCnFromTextTw(story.content, mappings);
+    names = normalizeExistingTextCnCharacterNames(story.content, mappings);
+    markOpenCcTranslationSource(story, fill);
+  }
   const completion = inspectExistingTrackCompletion(story);
   const adopted = baseline.summary.compatible && baseline.summary.matchedRows > 0;
   initializeProduction(workspace.id, story, {
     preparedAt: nowIso(),
-    source: "raw-table-plus-ba-l10n",
+    source: resolvedSourceMode === "jp" ? "raw-table-jp" : "raw-table-plus-ba-l10n",
+    sourceMode: resolvedSourceMode,
+    requestedSourceMode,
+    sourceAvailability,
     normalization: { fill, names },
     baseline: {
       ...baseline.summary,
@@ -300,14 +335,27 @@ async function cnNormalize(workspace) {
   const current = getRevision(workspace.id);
   if (!current) throw new Error("Raw import revision is required");
   const story = structuredClone(current.story);
-  const mappings = await loadTraditionalToSimplifiedCharacterNameMap();
-  const fill = fillMissingTextCnFromTextTw(story.content, mappings);
-  const names = normalizeExistingTextCnCharacterNames(story.content, mappings);
-  markOpenCcTranslationSource(story, fill);
+  const isJpSource = story.sourceMode === "jp" ||
+    !story.content.some(row => String(row?.TextTw ?? "").trim());
+  let fill = {
+    filled: 0,
+    mappedNameOccurrences: 0,
+    mappedNames: 0,
+    missingTextTwOnDisplayTextRows: story.content.filter(
+      row => row.TextJp && !row.TextCn && !row.TextTw,
+    ).length,
+  };
+  let names = { changedRows: 0, mappedNameOccurrences: 0, mappedNames: 0 };
+  if (!isJpSource) {
+    const mappings = await loadTraditionalToSimplifiedCharacterNameMap();
+    fill = fillMissingTextCnFromTextTw(story.content, mappings);
+    names = normalizeExistingTextCnCharacterNames(story.content, mappings);
+    markOpenCcTranslationSource(story, fill);
+  }
   return createRevision(workspace.id, {
     stage: "cn-normalize",
     story,
-    result: { fill, names },
+    result: { fill, names, sourceMode: isJpSource ? "jp" : "global" },
     inputRevision: current.name,
   });
 }
@@ -1146,11 +1194,30 @@ export function recordingModeArguments(params = {}) {
   return mode === 'canvas' ? ['--recording-mode=canvas', `--adaptive-frames=${params.adaptiveFrames !== false}`, `--encoder-backend=${encoderBackend}`, `--encoder-queue=${encoderQueue}`] : ['--recording-mode=realtime'];
 }
 
+function productionBaseAssets(workspace, params = {}) {
+  const paths = productionPaths(workspace.id);
+  const storyPath = fs.existsSync(paths.assemblyStory)
+    ? paths.assemblyStory
+    : paths.baseStory;
+  if (!fs.existsSync(storyPath)) {
+    throw new Error("Prepare the production base story first");
+  }
+  const args = [cli("ensure-story-base-assets.mjs"), storyPath];
+  if (params.checkOnly) args.push("--check-only");
+  run(process.execPath, args);
+  return {
+    stage: "production-base-assets",
+    storyPath,
+    checkedAt: nowIso(),
+  };
+}
+
 function productionRecord(workspace, params) {
   params = { ...params, recordingMode: params.recordingMode ?? "canvas" };
   const modeArguments = recordingModeArguments(params);
   const production = validateProductionPreviewBranches(workspace.id);
   const paths = productionPaths(workspace.id);
+  run(process.execPath, [cli("ensure-story-base-assets.mjs"), paths.assemblyStory]);
   const typePrefix = {
     event: "eventStory", group: "groupStory", favor: "favorStory",
     main: "mainStory", mini: "miniStory", other: "otherStory",
@@ -1191,7 +1258,12 @@ function productionRecord(workspace, params) {
   ]);
   const previewOutput = path.join(paths.root, "preview-video.mp4");
   const temporaryPreviewOutput = `${previewOutput}.tmp-${process.pid}`;
-  fs.copyFileSync(output, temporaryPreviewOutput);
+  fs.rmSync(temporaryPreviewOutput, { force: true });
+  try {
+    fs.linkSync(output, temporaryPreviewOutput);
+  } catch {
+    fs.copyFileSync(output, temporaryPreviewOutput);
+  }
   fs.renameSync(temporaryPreviewOutput, previewOutput);
   const nextEpisodeCover = registerNextEpisodeCover(workspace.identity, output);
   const previousRecordingMode = readJson(paths.recording, {})?.recordingMode ?? 'realtime';
@@ -1345,6 +1417,7 @@ async function main() {
       break;
     case "production-reference-prepare": result = productionReferencePrepare(workspace); break;
     case "production-tts": result = productionTts(workspace, params); break;
+    case "production-base-assets": result = productionBaseAssets(workspace, params); break;
     case "production-record": result = productionRecord(workspace, params); break;
     case "production-cover-generate": result = productionCoverGenerate(workspace, params, jobDirectory); break;
     case "production-event-index": result = productionEventIndex(workspace, params); break;

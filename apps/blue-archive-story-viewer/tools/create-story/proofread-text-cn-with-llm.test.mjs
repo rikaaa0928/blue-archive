@@ -254,3 +254,68 @@ test("cleans legacy headers before proofreading and removes headers returned by 
     fs.rmSync(cacheRoot, { recursive: true, force: true });
   }
 });
+
+test("translates JP-only rows on pass 1 and proofreads them on pass 2", async () => {
+  const cacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), "jp-translate-test-"));
+  const seenPrompts = [];
+  const ai = {
+    models: {
+      async generateContent(request) {
+        seenPrompts.push(JSON.parse(request.contents));
+        const currentTextCn = JSON.parse(request.contents)
+          .targetLines[0].currentTextCn;
+        return {
+          text: JSON.stringify({
+            items: [{
+              index: 0,
+              TextCn: !currentTextCn
+                ? "[s] 第1话\n开往过去的列车"
+                : "[s] 第1话\n开往过去的列车！",
+              issueTypes: !currentTextCn ? ["jp-to-cn-translation"] : ["punctuation"],
+              rationale: !currentTextCn ? "日译简初稿。" : "二校润色。",
+            }],
+          }),
+        };
+      },
+    },
+  };
+  const Type = {
+    OBJECT: "OBJECT",
+    ARRAY: "ARRAY",
+    INTEGER: "INTEGER",
+    STRING: "STRING",
+  };
+  const story = {
+    GroupId: 10055005,
+    translator: "Blue Archive JP",
+    proofreader: "",
+    content: [{
+      TextJp: "[s] 第1話\n[ruby=かこ]過去[/ruby]行きの列車",
+      TextTw: "",
+      TextCn: "",
+      ScriptKr: ";第1話\n過去行きの列車;",
+    }],
+  };
+  try {
+    const result = await proofreadStoryTextCnWithLlm(story, {
+      ai,
+      Type,
+      characterNameMappings: new Map(),
+      jpCharacterNameMappings: new Map(),
+      cacheRoot,
+      refreshCache: true,
+      logger: { log() {}, warn() {} },
+    });
+    assert.equal(seenPrompts.length, 2);
+    assert.match(seenPrompts[0].task, /Translate Japanese TextJp/u);
+    assert.deepEqual(seenPrompts[0].targetLines[0].requiredMarkupTokens, ["[s]"]);
+    assert.equal(seenPrompts[0].targetLines[0].requiredLineBreakCount, 1);
+    assert.match(seenPrompts[1].task, /Conservatively proofread/u);
+    assert.equal(story.content[0].TextCn, "[s] 第1话\n开往过去的列车！");
+    assert.match(story.proofreader, /JP->CN translation/u);
+    assert.match(story.proofreader, /CN review/u);
+    assert.equal(result.netChanges.length, 1);
+  } finally {
+    fs.rmSync(cacheRoot, { recursive: true, force: true });
+  }
+});

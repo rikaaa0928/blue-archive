@@ -20,17 +20,21 @@ function unique(values) {
 
 function episodeCandidateFromRow(rawRow) {
   const row = rawRow?.Bytes ?? rawRow;
-  if (!row || !new Set(["Main", "Prologue"]).has(row.ModeType)) return null;
+  if (!row || !new Set(["Main", "Prologue", "SpecialOperation"]).has(row.ModeType)) return null;
   if (row.Open === false) return null;
   const frontGroupIds = positiveIds(row.FrontScenarioGroupId);
   const backGroupIds = positiveIds(row.BackScenarioGroupId);
   if (!frontGroupIds.length) return null;
   const storyId = frontGroupIds[0];
+  const subType = String(row.SubType || "Series1");
+  const displayVolumeId = String(row.DisplayVolumeId ?? "").trim();
   return {
     storyId: String(storyId),
     hidden: row.Hide === true,
     modeId: Number(row.ModeId) || storyId,
     modeType: row.ModeType,
+    subType,
+    displayVolumeId,
     volumeId: Number(row.VolumeId) || 0,
     chapterId: Number(row.ChapterId) || 0,
     episodeId: Number(row.EpisodeId) || 0,
@@ -40,10 +44,21 @@ function episodeCandidateFromRow(rawRow) {
   };
 }
 
+function seriesRank(subType) {
+  if (subType === "Series2") return 2;
+  return 1;
+}
+
+function modeTypeRank(modeType) {
+  if (modeType === "Prologue") return 0;
+  if (modeType === "Main") return 1;
+  if (modeType === "SpecialOperation") return 2;
+  return 3;
+}
+
 function compareEpisodes(left, right) {
-  const leftPrologue = left.modeType === "Prologue" ? 0 : 1;
-  const rightPrologue = right.modeType === "Prologue" ? 0 : 1;
-  return leftPrologue - rightPrologue ||
+  return seriesRank(left.subType) - seriesRank(right.subType) ||
+    modeTypeRank(left.modeType) - modeTypeRank(right.modeType) ||
     left.volumeId - right.volumeId ||
     left.chapterId - right.chapterId ||
     left.episodeId - right.episodeId ||
@@ -120,7 +135,15 @@ export function loadMainStoryEpisodes(scenarioScriptSchemaPath, explicitPath = "
 }
 
 export function mainStorySeriesKey(episode) {
-  return episode.modeType === "Prologue"
-    ? "prologue"
-    : `${episode.volumeId}:${episode.chapterId}`;
+  const isSeries2 = episode.subType === "Series2";
+  if (episode.modeType === "Prologue") {
+    return isSeries2 ? "200:0" : "prologue";
+  }
+  if (episode.modeType === "SpecialOperation") {
+    return `${isSeries2 ? 901 : 900}:${episode.chapterId}`;
+  }
+  if (isSeries2) {
+    return `${200 + episode.volumeId}:${episode.chapterId}`;
+  }
+  return `${episode.volumeId}:${episode.chapterId}`;
 }

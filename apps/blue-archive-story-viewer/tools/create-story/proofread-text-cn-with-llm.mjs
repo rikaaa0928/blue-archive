@@ -7,6 +7,7 @@ import url from "node:url";
 import yaml from "js-yaml";
 
 import {
+  loadJapaneseToSimplifiedCharacterNameMap,
   loadTraditionalToSimplifiedCharacterNameMap,
   resolveStoryCharacterRoster,
 } from "./ba-character-catalog.mjs";
@@ -108,6 +109,46 @@ Rules:
   or the current TextCn.
 - Return strict JSON only. No markdown.`;
 
+const jpTranslateSystemInstruction = `You are a senior Japanese-to-Simplified-Chinese
+localization translator and proofreader for Blue Archive (蔚蓝档案) story scripts.
+
+You receive Japanese source text (TextJp), story context, speaker identity, and an
+authoritative character-name & proper-noun glossary.
+
+Your task is to translate TextJp accurately, naturally, and faithfully into
+Simplified Chinese (TextCn) for Blue Archive.
+
+Rules:
+- Use Japanese (TextJp), speaker identity, and story context as the semantic authority.
+- Strictly use the supplied authoritativeCharacterGlossary (including familyName,
+  personalName, fullName, nameJp -> nameCn, nicknameJp -> nicknameCn) and
+  japaneseMappedTerms for all character names, family names, nicknames, schools,
+  clubs, organizations, and world terms (e.g. 先生 -> 老师, キヴォトス -> 基沃托斯,
+  シャーレ -> 夏莱). Never invent or transliterate a name differently when an
+  authoritative entry exists.
+- Character names in dialogue may be stuttered, interrupted, abbreviated, or
+  have honorifics (e.g. ～さん, ～ちゃん, ～先輩, ～先生, ～部長, ～委員長). Render
+  the name in canonical Simplified Chinese and adapt honorifics naturally for
+  Blue Archive Simplified Chinese localization.
+- Pay careful attention to third-person Chinese pronouns (她 / 他 / 它). All
+  student characters in Blue Archive are female (她).
+- Preserve the exact line-break count (requiredLineBreakCount newline characters)
+  of TextJp. Never merge or split lines.
+- Preserve all selection tags (such as [s], [s1], [ns], [ns1]) in the exact same
+  order as requiredMarkupTokens.
+- Standard Japanese phonetic furigana annotations like [ruby=あけしろ]朱城[/ruby]
+  are reading aids for Japanese kanji; translate them into plain Simplified
+  Chinese characters without [ruby=...] tags. Only keep [ruby=...] when the
+  ruby annotation carries special non-phonetic meaning, emphasis dots, or Latin
+  abbreviations (such as [ruby=IED]简易爆炸装置[/ruby]).
+- Preserve [USERNAME] placeholders if present in TextJp.
+- For title or episode header lines (such as "第1話\\n過去行きの列車" or "プロローグ\\n予言"),
+  translate them cleanly into Simplified Chinese (e.g. "第1话\\n开往过去的列车", "序幕\\n预言").
+- TextCn must contain only the final Simplified Chinese subtitle. Never output
+  explanations or notes. Do not introduce Latin-script words that do not occur
+  in TextJp or the glossary.
+- Return strict JSON only. No markdown.`;
+
 function loadEnvFile(envPath) {
   if (!fs.existsSync(envPath)) return;
   for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/u)) {
@@ -170,7 +211,8 @@ function collectTextUnits(story) {
       scriptKr: String(unit.ScriptKr ?? ""),
     }))
     .filter(unit =>
-      unit.textCn.trim() && (unit.textJp.trim() || unit.textTw.trim()),
+      (unit.textCn.trim() && (unit.textJp.trim() || unit.textTw.trim())) ||
+      (!unit.textCn.trim() && unit.textJp.trim()),
     );
 }
 
@@ -203,7 +245,9 @@ async function buildCharacterGlossary(
   textUnits,
   characterNameMappings,
   logger,
+  jpNameMappings = new Map(),
 ) {
+  const fullJapaneseText = textUnits.map(unit => unit.textJp).join("\n");
   const fullTraditionalText = textUnits.map(unit => unit.textTw).join("\n");
   const fullSimplifiedText = textUnits.map(unit => unit.textCn).join("\n");
   const entries = [];
@@ -213,6 +257,15 @@ async function buildCharacterGlossary(
       fullSimplifiedText.includes(simplified)
     ) {
       entries.push({ traditional, simplified });
+    }
+  }
+  const jpEntries = [];
+  for (const [japanese, simplified] of jpNameMappings) {
+    if (
+      fullJapaneseText.includes(japanese) ||
+      fullSimplifiedText.includes(simplified)
+    ) {
+      jpEntries.push({ japanese, simplified });
     }
   }
 
@@ -254,47 +307,65 @@ async function buildCharacterGlossary(
   }
   const playerStudentNames = [];
   const seenPlayerNames = new Set();
-  for (const character of characters) {
-    const matchingStudents = playerStudents.filter(student =>
-      student?.name?.jp === character.nameJp &&
-      student?.name?.cn === character.nameCn,
+  for (const student of playerStudents) {
+    const famJp = String(student?.familyName?.jp ?? "");
+    const givJp = String(student?.name?.jp ?? "");
+    const givCn = String(student?.name?.cn ?? "");
+    if (!givJp || !givCn) continue;
+    const mentionedInJp = (famJp && fullJapaneseText.includes(famJp)) ||
+      (givJp.length >= 2 && fullJapaneseText.includes(givJp));
+    const matchedSpeaker = characters.some(c =>
+      c.nameJp === givJp && c.nameCn === givCn,
     );
-    for (const student of matchingStudents) {
-      const familyName = {
-        jp: String(student.familyName?.jp ?? ""),
-        tw: String(student.familyName?.tw ?? ""),
-        cn: String(student.familyName?.cn ?? ""),
-      };
-      const personalName = {
-        jp: String(student.name?.jp ?? ""),
-        tw: String(student.name?.tw ?? ""),
-        cn: String(student.name?.cn ?? ""),
-      };
-      if (!personalName.jp || !personalName.cn) continue;
-      const fullName = {
-        jp: `${familyName.jp}${personalName.jp}`,
-        tw: `${familyName.tw}${personalName.tw}`,
-        cn: `${familyName.cn}${personalName.cn}`,
-      };
-      const key = JSON.stringify({ familyName, personalName, fullName });
-      if (seenPlayerNames.has(key)) continue;
-      seenPlayerNames.add(key);
-      playerStudentNames.push({
-        studentId: student.id,
-        familyName,
-        personalName,
-        fullName,
-      });
-    }
+    if (!matchedSpeaker && !mentionedInJp) continue;
+    const familyName = {
+      jp: famJp,
+      tw: String(student.familyName?.tw ?? ""),
+      cn: String(student.familyName?.cn ?? ""),
+    };
+    const personalName = {
+      jp: givJp,
+      tw: String(student.name?.tw ?? ""),
+      cn: givCn,
+    };
+    const fullName = {
+      jp: `${familyName.jp}${personalName.jp}`,
+      tw: `${familyName.tw}${personalName.tw}`,
+      cn: `${familyName.cn}${personalName.cn}`,
+    };
+    const key = JSON.stringify({ familyName, personalName, fullName });
+    if (seenPlayerNames.has(key)) continue;
+    seenPlayerNames.add(key);
+    playerStudentNames.push({
+      studentId: student.id,
+      familyName,
+      personalName,
+      fullName,
+    });
   }
 
   return {
     mappedNames: entries.sort((left, right) =>
       [...right.traditional].length - [...left.traditional].length,
     ),
+    ...(jpEntries.length > 0
+      ? {
+        japaneseMappedTerms: jpEntries.sort((left, right) =>
+          [...right.japanese].length - [...left.japanese].length,
+        ),
+      }
+      : {}),
     storyCharacters: characters,
     playerStudentNames,
   };
+}
+
+function isBatchTranslateMode(batch) {
+  return (batch ?? []).some(
+    unit =>
+      !String(unit?.textCn ?? "").trim() &&
+      Boolean(String(unit?.textJp ?? "").trim()),
+  );
 }
 
 export function buildPrompt({
@@ -305,9 +376,12 @@ export function buildPrompt({
   context,
   guidance = "",
 }) {
+  const translateMode = isBatchTranslateMode(batch);
   return JSON.stringify(
     {
-      task: "Conservatively proofread current TextCn for the target lines.",
+      task: translateMode
+        ? "Translate Japanese TextJp into natural, accurate Simplified Chinese TextCn for the target lines, strictly following the character and proper-noun glossary."
+        : "Conservatively proofread current TextCn for the target lines.",
       reviewerGuidance: String(guidance).trim() || undefined,
       story: {
         groupId: story.GroupId,
@@ -322,29 +396,42 @@ export function buildPrompt({
         TextTw: compactText(unit.textTw),
       })),
       localContext: context,
-      targetLines: batch.map(unit => ({
-        index: unit.index,
-        role: unit.role,
-        speaker: unit.speaker,
-        scriptKr: unit.scriptKr,
-        TextJp: unit.textJp,
-        TextTw: unit.textTw,
-        currentTextCn: unit.textCn,
-        requiredLineBreakCount: countLineBreaks(unit.textCn),
-        requiredMarkupTokens: structuralTokens(unit.textCn),
-        requiredStylisticPunctuationTokens:
-          stylisticPunctuationTokens(unit.textCn),
-      })),
+      targetLines: batch.map(unit => {
+        const isTranslateLine =
+          !String(unit.textCn ?? "").trim() &&
+          Boolean(String(unit.textJp ?? "").trim());
+        const referenceText = isTranslateLine ? unit.textJp : unit.textCn;
+        return {
+          index: unit.index,
+          role: unit.role,
+          speaker: unit.speaker,
+          scriptKr: unit.scriptKr,
+          TextJp: unit.textJp,
+          TextTw: unit.textTw,
+          currentTextCn: unit.textCn,
+          requiredLineBreakCount: countLineBreaks(referenceText),
+          requiredMarkupTokens: isTranslateLine
+            ? selectionTokens(unit.textJp)
+            : structuralTokens(unit.textCn),
+          requiredStylisticPunctuationTokens: isTranslateLine
+            ? []
+            : stylisticPunctuationTokens(unit.textCn),
+        };
+      }),
       outputContract: {
         items: "Exactly one item per target line, with identical indices.",
-        structure: "For every item, preserve requiredLineBreakCount, " +
-          "requiredMarkupTokens, and requiredStylisticPunctuationTokens exactly.",
+        structure: translateMode
+          ? "For every item, preserve requiredLineBreakCount and requiredMarkupTokens (such as [s], [s1], [ns]) exactly."
+          : "For every item, preserve requiredLineBreakCount, " +
+            "requiredMarkupTokens, and requiredStylisticPunctuationTokens exactly.",
         mandatoryReview:
           "Before returning, independently review every target line for " +
           "pronoun referents even when it has no other change.",
         itemShape: {
           index: "integer",
-          TextCn: "final Simplified Chinese text, unchanged if already correct",
+          TextCn: translateMode
+            ? "final Simplified Chinese translation of TextJp"
+            : "final Simplified Chinese text, unchanged if already correct",
           issueTypes: "array of short general issue categories, empty if unchanged",
           rationale: "short evidence-based explanation, empty if unchanged",
         },
@@ -400,6 +487,25 @@ function structuralTokens(text) {
   return String(text).match(/\[(?:n?s\d*|\/?ruby(?:=[^\]]+)?)\]/gu) ?? [];
 }
 
+function selectionTokens(text) {
+  return String(text).match(/\[n?s\d*\]/gu) ?? [];
+}
+
+function hasBalancedRubyMarkup(text) {
+  const tokens = String(text).match(/\[\/?ruby(?:=[^\]]+)?\]/gu) ?? [];
+  let depth = 0;
+  for (const token of tokens) {
+    if (token.startsWith("[ruby=")) {
+      depth++;
+      if (depth > 1) return false;
+    } else if (token === "[/ruby]") {
+      depth--;
+      if (depth < 0) return false;
+    }
+  }
+  return depth === 0;
+}
+
 function countLineBreaks(text) {
   return (String(text).match(/\n/gu) ?? []).length;
 }
@@ -423,6 +529,7 @@ export function validateProofreadBatch(parsed, batch) {
   }
 
   const originals = new Map(batch.map(unit => [unit.index, unit.textCn]));
+  const unitsByIndex = new Map(batch.map(unit => [unit.index, unit]));
   const seen = new Set();
   for (const item of parsed.items) {
     if (!originals.has(item.index) || seen.has(item.index)) {
@@ -440,18 +547,43 @@ export function validateProofreadBatch(parsed, batch) {
       throw new Error(`Invalid audit fields at index ${item.index}`);
     }
     const original = originals.get(item.index);
-    if (countLineBreaks(item.TextCn) !== countLineBreaks(original)) {
-      throw new Error(`Line-break count changed at index ${item.index}`);
-    }
-    if (
-      JSON.stringify(structuralTokens(item.TextCn)) !==
-      JSON.stringify(structuralTokens(original))
-    ) {
-      throw new Error(`Player markup changed at index ${item.index}`);
+    const unit = unitsByIndex.get(item.index);
+    const isTranslateLine =
+      !String(original ?? "").trim() &&
+      Boolean(String(unit?.textJp ?? "").trim());
+    if (isTranslateLine) {
+      const sourceJp = String(unit?.textJp ?? "");
+      if (countLineBreaks(item.TextCn) !== countLineBreaks(sourceJp)) {
+        throw new Error(`Line-break count changed at index ${item.index}`);
+      }
+      if (
+        JSON.stringify(selectionTokens(item.TextCn)) !==
+        JSON.stringify(selectionTokens(sourceJp))
+      ) {
+        throw new Error(`Player markup changed at index ${item.index}`);
+      }
+      if (!hasBalancedRubyMarkup(item.TextCn)) {
+        throw new Error(`Unbalanced ruby markup at index ${item.index}`);
+      }
+    } else {
+      if (countLineBreaks(item.TextCn) !== countLineBreaks(original)) {
+        throw new Error(`Line-break count changed at index ${item.index}`);
+      }
+      if (
+        JSON.stringify(structuralTokens(item.TextCn)) !==
+        JSON.stringify(structuralTokens(original))
+      ) {
+        throw new Error(`Player markup changed at index ${item.index}`);
+      }
+      if (
+        JSON.stringify(stylisticPunctuationTokens(item.TextCn)) !==
+        JSON.stringify(stylisticPunctuationTokens(original))
+      ) {
+        throw new Error(`Punctuation style changed at index ${item.index}`);
+      }
     }
     const sourceAsciiWords = new Set(asciiWordTokens(
-      `${original}\n${batch.find(unit => unit.index === item.index)?.textJp ?? ""}` +
-      `\n${batch.find(unit => unit.index === item.index)?.textTw ?? ""}`,
+      `${original}\n${unit?.textJp ?? ""}\n${unit?.textTw ?? ""}`,
     ));
     const introducedAsciiWord = asciiWordTokens(item.TextCn)
       .find(word => !sourceAsciiWords.has(word));
@@ -460,12 +592,6 @@ export function validateProofreadBatch(parsed, batch) {
         `Unsubstantiated Latin text introduced at index ${item.index}: ` +
         introducedAsciiWord,
       );
-    }
-    if (
-      JSON.stringify(stylisticPunctuationTokens(item.TextCn)) !==
-      JSON.stringify(stylisticPunctuationTokens(original))
-    ) {
-      throw new Error(`Punctuation style changed at index ${item.index}`);
     }
   }
   return parsed.items;
@@ -479,12 +605,18 @@ async function loadGoogleGenAI() {
   }
 }
 
-function digestPrompt(location, model, thinkingLevel, prompt) {
+function digestPrompt(
+  location,
+  model,
+  thinkingLevel,
+  prompt,
+  activeInstruction = systemInstruction,
+) {
   return crypto
     .createHash("sha256")
     .update(
       `${promptVersion}\nvertex\n${location}\n${model}\n${thinkingLevel}\n` +
-      `${systemInstruction}\n${prompt}`,
+      `${activeInstruction}\n${prompt}`,
     )
     .digest("hex");
 }
@@ -518,6 +650,7 @@ async function generateVertexBatch(
   prompt,
   batch,
   retryContext,
+  activeInstruction = systemInstruction,
 ) {
   const contents = retryContext
     ? `${prompt}\n\nThe previous response failed validation:\n` +
@@ -527,7 +660,7 @@ async function generateVertexBatch(
     model,
     contents,
     config: {
-      systemInstruction,
+      systemInstruction: activeInstruction,
       thinkingConfig: { thinkingLevel },
       responseMimeType: "application/json",
       responseSchema: makeResponseSchema(Type),
@@ -568,6 +701,10 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
   const cacheRoot = options.cacheRoot || defaultCacheRoot;
   const mappings = options.characterNameMappings ||
     await loadTraditionalToSimplifiedCharacterNameMap();
+  const jpMappings = options.jpCharacterNameMappings ||
+    (options.characterNameMappings
+      ? new Map()
+      : await loadJapaneseToSimplifiedCharacterNameMap());
   const deterministicSubtitles = normalizeStorySubtitlePrefixes(story.content, {
     fields: ["TextCn"],
   });
@@ -575,11 +712,23 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
     story.content,
     mappings,
   );
+  const deterministicJpNames = normalizeExistingTextCnCharacterNames(
+    story.content,
+    jpMappings,
+  );
   const textUnits = collectTextUnits(story);
+  const hadTranslateUnits = textUnits.some(
+    unit => !unit.textCn.trim() && Boolean(unit.textJp.trim()),
+  );
   let targets = textUnits;
   if (options.limit > 0) targets = targets.slice(0, options.limit);
   const batches = chunkArray(targets, batchSize);
-  const glossary = await buildCharacterGlossary(textUnits, mappings, logger);
+  const glossary = await buildCharacterGlossary(
+    textUnits,
+    mappings,
+    logger,
+    jpMappings,
+  );
   const project = resolveProject(options);
   if (!options.ai && !project && batches.length > 0) {
     throw new Error(
@@ -606,6 +755,10 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
   let cacheHits = 0;
   for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
     const batch = batches[batchIndex];
+    const batchTranslateMode = isBatchTranslateMode(batch);
+    const activeInstruction = batchTranslateMode
+      ? jpTranslateSystemInstruction
+      : systemInstruction;
     const context = collectLocalContext(textUnits, batch, contextRadius);
     const prompt = buildPrompt({
       story,
@@ -620,6 +773,7 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
       model,
       thinkingLevel,
       prompt,
+      activeInstruction,
     );
     const cachePath = path.join(
       cacheRoot,
@@ -652,6 +806,7 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
             prompt,
             batch,
             lastError,
+            activeInstruction,
           );
           writeJsonAtomic(cachePath, { items });
           break;
@@ -690,10 +845,15 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
     );
   }
 
+  if (hadTranslateUnits && jpMappings.size > 0) {
+    normalizeExistingTextCnCharacterNames(story.content, jpMappings);
+  }
   if (!options.limit || options.limit >= textUnits.length) {
     addProofreaderSource(
       story,
-      `Gemini ${model} ${thinkingLevel} CN review`,
+      hadTranslateUnits
+        ? `Gemini ${model} ${thinkingLevel} JP->CN translation`
+        : `Gemini ${model} ${thinkingLevel} CN review`,
     );
   }
   verifyCnProofreadDiff(storyBeforeProofread, story);
@@ -701,7 +861,8 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
     model,
     thinkingLevel,
     guidance: String(options.guidance ?? "").trim(),
-    deterministicNameRows: deterministicNames.changedRows,
+    deterministicNameRows:
+      deterministicNames.changedRows + deterministicJpNames.changedRows,
     deterministicSubtitleRows: deterministicSubtitles.changedRows,
     textUnits: textUnits.length,
     batches: batches.length,

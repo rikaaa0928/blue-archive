@@ -8,6 +8,7 @@
 
       <nav class="tool-switcher">
         <button :class="{ active: toolMode === 'production' }" @click="switchTool('production')">剧情制作</button>
+        <button :class="{ active: toolMode === 'catalog' }" @click="switchTool('catalog')">ID 检索表</button>
         <button :class="{ active: toolMode === 'covers' }" @click="switchTool('covers')">系列封面</button>
       </nav>
 
@@ -51,8 +52,8 @@
     <main class="main">
       <header class="topbar">
         <div>
-          <p class="eyebrow">{{ toolMode === 'covers' ? 'SERIES COVER STUDIO' : activeStage?.kind || 'WORKSPACE' }}</p>
-          <h1>{{ toolMode === 'covers' ? '系列封面工作室' : activeStage?.title || '从左侧创建或选择剧情工作区' }}</h1>
+          <p class="eyebrow">{{ toolMode === 'covers' ? 'SERIES COVER STUDIO' : toolMode === 'catalog' ? 'STORY CATALOG LOOKUP' : activeStage?.kind || 'WORKSPACE' }}</p>
+          <h1>{{ toolMode === 'covers' ? '系列封面工作室' : toolMode === 'catalog' ? '剧情 ID 与活动 / 主线章节检索表' : activeStage?.title || '从左侧创建或选择剧情工作区' }}</h1>
         </div>
         <div class="top-actions">
           <button
@@ -112,6 +113,12 @@
         @error="handleError"
       />
 
+      <StoryCatalogPanel
+        v-else-if="toolMode === 'catalog'"
+        @open-episode="openCatalogEpisode"
+        @error="handleError"
+      />
+
       <section v-else-if="!status" class="empty-state">
         <div class="empty-icon">◫</div>
         <h2>一次制作，可以保留多条可信的版本分支</h2>
@@ -167,12 +174,13 @@ import SeriesBatchPanel from "./components/SeriesBatchPanel.vue";
 import VersionManager from "./components/VersionManager.vue";
 import ProductionWorkbench from "./components/ProductionWorkbench.vue";
 import SeriesCoverWorkbench from "./components/SeriesCoverWorkbench.vue";
+import StoryCatalogPanel from "./components/StoryCatalogPanel.vue";
 
 const storyTypes = ["event", "group", "main", "favor", "mini", "other"];
 const workspaces = ref([]);
 const selectedId = ref(localStorage.getItem("story-workbench-id") || "");
 const storedToolMode = localStorage.getItem("story-workbench-tool");
-const toolMode = ref(storedToolMode && ["production", "covers"].includes(storedToolMode) ? storedToolMode : "production");
+const toolMode = ref(storedToolMode && ["production", "catalog", "covers"].includes(storedToolMode) ? storedToolMode : "production");
 const coverInitialQuery = ref("");
 const chapterContext = ref(null);
 const selectedStage = ref("production-overview");
@@ -451,6 +459,36 @@ function openCoverStudio(query = "") {
   coverInitialQuery.value = String(query || status.value?.workspace.identity.storyId || "");
   switchTool("covers");
 }
+async function openCatalogEpisode({ type, storyId, directoryId }) {
+  try {
+    const existing = workspaces.value.find(
+      item =>
+        item.identity?.type === type &&
+        String(item.identity?.storyId) === String(storyId),
+    );
+    if (existing) {
+      selectedId.value = existing.id;
+    } else {
+      const payload = await api("/api/workspaces", {
+        method: "POST",
+        body: JSON.stringify({
+          type,
+          storyId: String(storyId),
+          directoryId: directoryId ? String(directoryId) : "",
+        }),
+      });
+      selectedId.value = payload.workspace.id;
+    }
+    localStorage.setItem("story-workbench-id", selectedId.value);
+    toolMode.value = "production";
+    localStorage.setItem("story-workbench-tool", toolMode.value);
+    selectedStage.value = "production-overview";
+    await loadWorkspaces();
+    await refresh();
+  } catch (cause) {
+    handleError(cause);
+  }
+}
 function switchTool(mode) {
   toolMode.value = mode;
   localStorage.setItem("story-workbench-tool", mode);
@@ -490,6 +528,7 @@ function actionLabel(action) { return ({
   "production-voice-script-generate": "生成日语配音稿",
   "production-reference-prepare": "拉取角色资源并准备参考音",
   "production-tts": "生成并上传克隆语音",
+  "production-base-assets": "检查并同步日服底库资源 (R2)",
   "production-event-index": "更新活动剧情索引",
   "production-record": "生成并验收预览视频",
   "production-cover-generate": "Gemini 分析剧情并生成封面",

@@ -1,6 +1,9 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 
+const defaultSourceKind = "normal";
+const defaultBaseUrl = "https://ba-l10n.cnfast.top";
 const missingTranslationPattern = /^\[[a-z0-9_ -]+not found\]$/iu;
 const selectionLinePattern = /^\s*(\[(?:n?s\d{0,2})\])\s*(.*)$/iu;
 // Keeping this as one expression makes the supported ba-l10n ruby shape clear.
@@ -303,5 +306,75 @@ export async function loadBaL10nStory({
     rows,
     source: sourceUrl,
     fromCache: false,
+  };
+}
+
+export async function inspectGlobalStoryAvailability({
+  storyId,
+  sourceGroupIds,
+  sourceKind = defaultSourceKind,
+  baseUrl = defaultBaseUrl,
+  cacheRoot,
+  refresh = false,
+} = {}) {
+  const groupIds = (
+    Array.isArray(sourceGroupIds) && sourceGroupIds.length > 0
+      ? sourceGroupIds
+      : [storyId]
+  )
+    .map(id => Number(id))
+    .filter(id => Number.isFinite(id) && id > 0);
+
+  let totalRows = 0;
+  let twRows = 0;
+  let cnRows = 0;
+  let enRows = 0;
+  let jpRows = 0;
+
+  for (const groupId of groupIds) {
+    let rows = [];
+    try {
+      const cachePath = cacheRoot
+        ? path.join(cacheRoot, sourceKind, `${groupId}.json`)
+        : path.join(os.tmpdir(), "ba-l10n-cache", sourceKind, `${groupId}.json`);
+      const loaded = await loadBaL10nStory({
+        storyId: groupId,
+        sourceKind,
+        baseUrl,
+        cachePath,
+        refresh,
+      });
+      rows = Array.isArray(loaded?.rows) ? loaded.rows : [];
+    } catch {
+      rows = [];
+    }
+    for (const row of rows) {
+      totalRows += 1;
+      const textTw = buildTranslation(row, "TextTw");
+      const textCn = buildTranslation(row, "TextCn");
+      const textEn = buildTranslation(row, "TextEn");
+      const textJp = getMessageText(row?.Message, targetMessageFields.TextJp);
+      if (textTw) twRows += 1;
+      if (textCn) cnRows += 1;
+      if (textEn) enRows += 1;
+      if (textJp) jpRows += 1;
+    }
+  }
+
+  const globalAvailable = twRows > 0 || cnRows > 0;
+  return {
+    storyId: String(storyId ?? groupIds[0] ?? ""),
+    sourceGroupIds: groupIds,
+    globalAvailable,
+    jpAvailable: true,
+    recommendedSourceMode: globalAvailable ? "global" : "jp",
+    allowedSourceModes: globalAvailable ? ["global", "jp"] : ["jp"],
+    stats: {
+      totalRows,
+      twRows,
+      cnRows,
+      enRows,
+      jpRows,
+    },
   };
 }

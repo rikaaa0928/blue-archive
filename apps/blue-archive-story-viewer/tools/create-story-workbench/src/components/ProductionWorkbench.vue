@@ -6,9 +6,28 @@
       <p class="eyebrow">INDEPENDENT TRACKS</p>
       <h2>为当前大版本建立干净的制作基线</h2>
       <p class="stage-description">
-        自动导入原始剧情；若播放器目录已有同一剧情，会在逐行结构校验后继承已完成的字幕、配音稿和语音。
+        自动导入原始剧情；若国际服数据源存在繁中文本，可选择国际服（繁转简+校对）或日服（LLM日译简+校对）；若国际服尚无此剧情，将自动使用日服数据源。
       </p>
-      <button class="primary" :disabled="busy" @click="run('production-prepare')">
+      <div class="production-toolbar" style="margin: 12px 0; text-align: left;">
+        <label>
+          数据源选择
+          <select v-model="selectedSourceMode" :disabled="busy">
+            <option value="auto">
+              自动检测（{{ sourceCheck ? (sourceCheck.globalAvailable ? '推荐：国际服 繁转简+校对' : '仅日服可用：LLM 日译简+校对') : '检测中…' }}）
+            </option>
+            <option value="global" :disabled="sourceCheck && !sourceCheck.globalAvailable">
+              国际服数据源（OpenCC 繁转简 + LLM 二校）{{ sourceCheck && !sourceCheck.globalAvailable ? ' — 国际服暂无此剧情' : '' }}
+            </option>
+            <option value="jp">
+              日服数据源（LLM 日译简翻译 + 二校）
+            </option>
+          </select>
+        </label>
+        <span v-if="sourceCheck" :class="['badge', sourceCheck.globalAvailable ? 'completed' : 'ready']">
+          {{ sourceCheck.globalAvailable ? `国际服可用（繁中 ${sourceCheck.stats?.twRows || 0} 行）` : `仅日服可用（日文 ${sourceCheck.stats?.jpRows || '原稿'}）` }}
+        </span>
+      </div>
+      <button class="primary" :disabled="busy" @click="run('production-prepare', { sourceMode: selectedSourceMode })">
         {{ busy ? '自动准备中…' : '自动准备当前片段' }}
       </button>
     </section>
@@ -19,7 +38,8 @@
           <p class="eyebrow">SHARED BASE</p><h2>自动准备</h2>
           <strong>{{ production.base.rows }} 行 · {{ shortDigest(production.base.digest) }}</strong>
           <span v-if="production.base.baseline?.adopted">已复用存量：{{ production.base.baseline.inherited.TextCn }} 行字幕 · {{ production.base.baseline.preservedVoiceIndices.length }} 条语音</span>
-          <span v-else>固定原稿、繁转简、名称规范化已完成</span>
+          <span v-else-if="production.base.sourceMode === 'jp'">日服原稿已导入（待 LLM 日译简 + 二校）</span>
+          <span v-else>国际服原稿、繁转简、名称规范化已完成</span>
         </article>
         <article class="track-card cn">
           <p class="eyebrow">CN TRACK</p><h2>简中字幕</h2>
@@ -44,15 +64,20 @@
       <section v-else-if="section === 'production-cn'" class="stage-card">
         <div class="stage-heading">
           <div><p class="eyebrow">CN SUBTITLE TRACK</p><h2>简中字幕</h2></div>
-          <span :class="['badge', production.cn.ready ? 'completed' : 'ready']">{{ cnStateLabel }}</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span class="badge">{{ production.base.sourceMode === 'jp' ? '日服源 · LLM 日译简+二校' : '国际服源 · 繁转简+二校' }}</span>
+            <span :class="['badge', production.cn.ready ? 'completed' : 'ready']">{{ cnStateLabel }}</span>
+          </div>
         </div>
-        <p class="stage-description">两轮 LLM 负责整体校对；整体通过后，人工微调区永久可编辑。微调只会使最终装配失效，不会影响语音线。</p>
+        <p class="stage-description">
+          {{ production.base.sourceMode === 'jp' ? '第 1 轮由 LLM 结合角色与专有名词表将日文原稿翻译为简中，第 2 轮进行整体校对；通过后人工微调区永久可编辑。' : '两轮 LLM 负责整体校对；整体通过后，人工微调区永久可编辑。微调只会使最终装配失效，不会影响语音线。' }}
+        </p>
 
         <div class="production-toolbar">
           <label>简中校对模型<input v-model.trim="cnModel" placeholder="gemini-3.1-pro-preview" /></label>
           <label class="wide">整体重做指导意见<textarea v-model="cnGuidance" rows="2" placeholder="不满意时补充方向，再重新生成全部字幕" /></label>
           <button class="primary" :disabled="busy" @click="generateCn">
-            {{ production.cn.generationCount ? '按指导整体重新生成' : '运行两轮 LLM 校对' }}
+            {{ production.cn.generationCount ? '按指导整体重新生成' : (production.base.sourceMode === 'jp' ? '运行日译简翻译 + LLM 校对' : '运行两轮 LLM 校对') }}
           </button>
         </div>
 
@@ -307,6 +332,7 @@
             <p v-if="canvasRecording && encoderBackend === 'svt-av1'" class="muted">SVT-AV1 使用不同的画质策略，原始帧传输有额外开销；当前 Mac 短片实测较慢，长片建议先使用 Chrome AV1。仍输出 4K、最高60fps、8-bit AV1。</p>
             <p v-if="canvasRecording" class="muted">确认静止时复用画面，存在动态资源或动画时逐帧生成。关闭静态帧合并可使用固定60fps。包含选择项、自动点击动画及弹出图片，素材超分后缓存。嵌入视频暂不支持，会在开始渲染前提示，可关闭开关使用原方式。</p>
             <div class="final-preview-actions">
+              <button class="ghost" :disabled="busy" @click="run('production-base-assets')">检查并同步底库资源 (R2)</button>
               <button class="primary" :disabled="!finalRecordingReady || busy" @click="run('production-record', { subtitle: 'cn', recordingMode: canvasRecording ? 'canvas' : 'realtime', adaptiveFrames: canvasRecording && adaptiveFrames, encoderBackend, encoderQueue })">{{ production.recording.current ? '重新生成预览视频' : '生成预览视频' }}</button>
               <button v-if="production.recording.current && !production.preview.complete" class="accept" :disabled="busy" @click="completePreview">确认视频预览通过</button>
               <span v-if="production.preview.complete" class="completed-copy">✓ 当前视频已人工确认</span>
@@ -346,6 +372,7 @@ import CoverPanel from "./CoverPanel.vue";
 const props = defineProps({ workspaceId: String, section: String, busy: Boolean, latestJob: Object, status: Object });
 const emit = defineEmits(["run", "error", "navigate", "changed", "open-cover-studio"]);
 const exists = ref(false); const production = ref(null); const loaded = ref(false); const loading = ref(false);
+const sourceCheck = ref<any>(null); const selectedSourceMode = ref("auto");
 const legacyModel = localStorage.getItem("story-workbench-llm-model") || "gemini-3.7-flash";
 const cnModel = ref(localStorage.getItem("story-workbench-cn-llm-model") || "gemini-3.1-pro-preview");
 const scriptModel = ref(localStorage.getItem("story-workbench-voice-script-llm-model") || legacyModel);
@@ -375,7 +402,16 @@ let copiedSpeakerKeyTimer: number | undefined;
 const HistoryList = defineComponent({ props: { title: String, records: Array }, setup(inner) { return () => h("details", { class: "history-box" }, [h("summary", `${inner.title}（${inner.records?.length || 0}）`), ...(inner.records || []).slice().reverse().map(record => h("article", [h("header", [h("b", record.id), h("small", formatTime(record.editedAt))]), h("p", record.note || "无说明"), h("pre", JSON.stringify(record.changes || record.skipDecision || {}, null, 2))]))]); } });
 
 async function api(suffix, options = {}) { const response = await fetch(`/api/workspaces/${encodeURIComponent(props.workspaceId)}/production${suffix}`, { headers: { "Content-Type": "application/json" }, ...options }); const payload = await response.json(); if (!response.ok) throw new Error(payload.message || payload.error); return payload; }
-async function load() { if (!props.workspaceId) return; loading.value = true; try { const payload = await api(""); exists.value = payload.exists; production.value = payload.production; syncDrafts(); await syncSelectedCnRun(); await syncSelectedScriptRun(); if (production.value?.voice.tts.exists) await loadTtsLines(); else ttsLines.value = []; if (props.section === "production-voice" && production.value?.voice.speakers.scannedAt) await loadSpeakerContextStory(); loaded.value = true; } catch (cause) { emit("error", cause); } finally { loading.value = false; } }
+async function checkSourceAvailability() {
+  const storyId = props.status?.workspace?.identity?.storyId;
+  if (!storyId) { sourceCheck.value = null; return; }
+  try {
+    const res = await fetch(`/api/story-source-check?storyId=${encodeURIComponent(storyId)}`);
+    const payload = await res.json();
+    if (res.ok) sourceCheck.value = payload.availability;
+  } catch { sourceCheck.value = null; }
+}
+async function load() { if (!props.workspaceId) return; loading.value = true; try { const payload = await api(""); exists.value = payload.exists; production.value = payload.production; if (!exists.value) await checkSourceAvailability(); syncDrafts(); await syncSelectedCnRun(); await syncSelectedScriptRun(); if (production.value?.voice.tts.exists) await loadTtsLines(); else ttsLines.value = []; if (props.section === "production-voice" && production.value?.voice.speakers.scannedAt) await loadSpeakerContextStory(); loaded.value = true; } catch (cause) { emit("error", cause); } finally { loading.value = false; } }
 async function loadTtsLines() { const payload = await api("/tts/lines"); ttsLines.value = payload.lines; }
 async function loadSpeakerContextStory() { if (speakerContextStory.value) return; speakerContextStory.value = (await api("/context-story")).story; }
 function syncDrafts() { if (!production.value) return; cnDraft.value = Object.fromEntries(production.value.story.map(row => [row.index, row.TextCn])); scriptDraft.value = Object.fromEntries(production.value.story.map(row => [row.index, row.TextJpVoice])); speakerDraft.value = Object.fromEntries(production.value.voice.speakers.items.map(item => [item.stableKey, { type: item.resolution?.type || (item.reason === "collective-speaker" ? "collective" : "character"), stableKey: item.resolution?.stableKey || "", characterName: item.resolution?.characterName || "", membersText: (item.resolution?.members || []).join(", ") }])); const first = humanSpeakers.value[0]; if (first && !activeSpeakerKey.value) { activeSpeakerKey.value = first.stableKey; activeSpeakerIndex.value = speakerIndices(first)[0] ?? null; speakerOccurrenceSelection.value[first.stableKey] = activeSpeakerIndex.value; } }

@@ -48,13 +48,31 @@ export function extractGeneratedMainStoryTitle(story, episode) {
 }
 
 function seriesTitle(episode) {
+  const isSeries2 = episode.subType === "Series2";
+  const prefixJp = isSeries2 ? "第2部 " : "";
+  const prefixCn = isSeries2 ? "第2部 " : "";
+  const prefixEn = isSeries2 ? "Part 2 " : "";
   if (episode.modeType === "Prologue") {
-    return { TextJp: "プロローグ", TextCn: "序章", TextEn: "Prologue" };
+    return {
+      TextJp: `${prefixJp}プロローグ`,
+      TextCn: `${prefixCn}序章`,
+      TextEn: `${prefixEn}Prologue`,
+    };
   }
+  if (episode.modeType === "SpecialOperation") {
+    return {
+      TextJp: `${prefixJp}Ex. 第${episode.chapterId}章`,
+      TextCn: `${prefixCn}Ex. 第${episode.chapterId}章`,
+      TextEn: `${prefixEn}Ex. Chapter ${episode.chapterId}`,
+    };
+  }
+  const dispVol = episode.displayVolumeId !== undefined && episode.displayVolumeId !== ""
+    ? episode.displayVolumeId
+    : episode.volumeId;
   return {
-    TextJp: `Vol.${episode.volumeId} 第${episode.chapterId}章`,
-    TextCn: `Vol.${episode.volumeId} 第${episode.chapterId}章`,
-    TextEn: `Vol.${episode.volumeId} Chapter ${episode.chapterId}`,
+    TextJp: `${prefixJp}Vol.${dispVol} 第${episode.chapterId}章`,
+    TextCn: `${prefixCn}Vol.${dispVol} 第${episode.chapterId}章`,
+    TextEn: `${prefixEn}Vol.${dispVol} Chapter ${episode.chapterId}`,
   };
 }
 

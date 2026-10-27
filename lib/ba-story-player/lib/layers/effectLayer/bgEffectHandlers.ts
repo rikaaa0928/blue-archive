@@ -139,6 +139,10 @@ export async function playBGEffect(bgEffectItem: BGEffectExcelTableItem) {
     imgs.push(Sprite.from(resource));
   }
   const handler = bgEffectHandlers[effect];
+  if (!handler) {
+    console.warn(`未找到该bgEffect实现: ${effect}`);
+    return;
+  }
   let removeFunction: any;
   try {
     removeFunction = await Reflect.apply(handler, undefined, [

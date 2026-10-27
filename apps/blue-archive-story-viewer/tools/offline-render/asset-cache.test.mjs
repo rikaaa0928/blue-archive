@@ -89,3 +89,21 @@ test('transient downloads retry within a bound without retrying disposed context
   assert.equal(fs.readFileSync(await asset('https://example.test/recovered.png'), 'utf8'), 'complete image');
   assert.equal(calls, 2);
 });
+
+test('resolves a missing primary image through R2 and caches its bytes for the original URL', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-r2-assets-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const calls = [];
+  const asset = createAssetCache({ sharedDirectory: root, voiceDirectory: root, voiceUrls: [], request: {
+    async get(url) {
+      calls.push(url);
+      const ok = url.includes('/ba-story-viewer/assets/');
+      return { ok: () => ok, status: () => ok ? 200 : 404, body: async () => Buffer.from('fallback image') };
+    },
+  } });
+  const primary = 'https://yuuka.cdn.diyigemt.com/image/ba-all-data/UIs/bg.jpg';
+  assert.equal(fs.readFileSync(await asset(primary), 'utf8'), 'fallback image');
+  assert.equal(calls.length, 2);
+  assert.equal(await asset(primary), await asset(primary));
+  assert.equal(calls.length, 2);
+});

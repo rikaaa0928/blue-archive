@@ -42,6 +42,17 @@ import {
 } from "./lib/production.mjs";
 import { approveReview, openReview, reviewSummary, updateReview } from "./lib/reviews.mjs";
 import { resolveEventSeries, resolveMainSeries } from "./lib/series.mjs";
+import {
+  getCatalogMaintenanceState,
+  getStoryCatalog,
+  inspectSeriesResources,
+  startAggregateLexiconTask,
+  startInspectSeriesTask,
+  startSyncGameDataTask,
+} from "./lib/story-catalog.mjs";
+import {
+  inspectGlobalStoryAvailability,
+} from "../../create-story/ba-l10n-translations.mjs";
 import { parseScenarioScriptSpeakers } from "../../create-story/scenario-script-speakers.mjs";
 import {
   appRoot, assertInsideDirectory, effectiveTtsText,
@@ -83,7 +94,7 @@ const resourceAudioExtensions = new Set([".flac", ".m4a", ".mp3", ".ogg", ".opus
 const automaticActions = new Set([
   "production-prepare", "production-cn-generate", "production-speaker-scan",
   "production-voice-script-generate", "production-reference-prepare", "production-tts",
-  "production-record",
+  "production-record", "production-base-assets",
   "production-cover-generate",
   "production-event-index",
   "raw-import", "cn-normalize", "cn-llm-1", "cn-llm-2", "voice-catalog", "voice-draft",
@@ -208,6 +219,60 @@ function serveAudio(request, response, audioPath) {
 
 async function handleApi(request, response, parsedUrl) {
   const { pathname } = parsedUrl;
+  if (request.method === "GET" && pathname === "/api/story-catalog") {
+    const refresh = parsedUrl.searchParams.get("refresh") === "1";
+    sendJson(response, 200, {
+      catalog: getStoryCatalog({ refresh }),
+      maintenance: getCatalogMaintenanceState(),
+    });
+    return true;
+  }
+  if (request.method === "GET" && pathname === "/api/story-catalog/tasks") {
+    sendJson(response, 200, { maintenance: getCatalogMaintenanceState() });
+    return true;
+  }
+  if (request.method === "POST" && pathname === "/api/story-catalog/sync-game-data") {
+    const body = await readBody(request);
+    const task = startSyncGameDataTask({ skipDownload: Boolean(body.skipDownload) });
+    sendJson(response, 202, { task, maintenance: getCatalogMaintenanceState() });
+    return true;
+  }
+  if (request.method === "POST" && pathname === "/api/story-catalog/aggregate-lexicon") {
+    const task = startAggregateLexiconTask();
+    sendJson(response, 202, { task, maintenance: getCatalogMaintenanceState() });
+    return true;
+  }
+  if (request.method === "POST" && pathname === "/api/story-catalog/inspect-series") {
+    const body = await readBody(request);
+    const kind = String(body.kind || "");
+    const id = String(body.id || "");
+    if (!["event", "main"].includes(kind) || !id) {
+      throw new Error("kind (event|main) and id are required");
+    }
+    if (body.async) {
+      const task = startInspectSeriesTask({
+        kind,
+        id,
+        syncMissingBaseAssets: Boolean(body.syncMissingBaseAssets),
+      });
+      sendJson(response, 202, { task, maintenance: getCatalogMaintenanceState() });
+      return true;
+    }
+    const report = await inspectSeriesResources({
+      kind,
+      id,
+      syncMissingBaseAssets: Boolean(body.syncMissingBaseAssets),
+    });
+    sendJson(response, 200, { report });
+    return true;
+  }
+  if (request.method === "GET" && pathname === "/api/story-source-check") {
+    const storyId = parsedUrl.searchParams.get("storyId");
+    if (!storyId) throw new Error("storyId is required");
+    const availability = await inspectGlobalStoryAvailability({ storyId });
+    sendJson(response, 200, { availability });
+    return true;
+  }
   if (request.method === "GET" && pathname === "/api/series/event") {
     const query = parsedUrl.searchParams.get("query");
     if (!query) throw new Error("An event id, GroupId, or event name is required");
