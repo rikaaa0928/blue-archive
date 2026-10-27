@@ -10,7 +10,7 @@ test('single decode counts frames and rejects an unreadable output', async t => 
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ba-video-validation-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const file=path.join(dir,'video.mp4');
-  execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','testsrc2=size=160x90:rate=12:duration=2','-c:v','libx264',file]);
+  execFileSync('ffmpeg',['-y','-v','error','-f','lavfi','-i','testsrc2=size=160x90:rate=12:duration=2','-c:v','mpeg4',file]);
   const header=probeVideo(file);
   assert.equal(header.streams[0].nb_frames,"24");
   assert.equal(header.streams[0].nb_read_frames,undefined);
