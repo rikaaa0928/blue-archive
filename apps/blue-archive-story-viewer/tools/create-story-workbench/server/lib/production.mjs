@@ -351,6 +351,15 @@ export function hasProduction(identityOrId) {
   return fs.existsSync(pathsFor(identityOrId).state);
 }
 
+export function silentSpeakerIndices(story, items = []) {
+  const silent = items.filter(item => item.resolution?.type === "silent");
+  return story.content.flatMap((unit, index) => silent.some(item =>
+    Number.isSafeInteger(item.storyIndex)
+      ? item.storyIndex === index
+      : parseScenarioScriptSpeakers(unit).dialogueSpeaker === item.sourceSpeaker,
+  ) ? [index] : []);
+}
+
 export function getProduction(identityOrId, { includeStory = true, includeHistory = true } = {}) {
   const paths = ensureProduction(identityOrId);
   const state = readState(paths);
@@ -373,13 +382,14 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
       : [...(speakerStoryIndices.get(item.sourceSpeaker) ?? [])],
   }));
   const references = readJson(paths.references);
-  const effectiveSkippedIndices = resolveTtsSkippedIndices(
+  const speakerSkippedIndices = silentSpeakerIndices(baseStory, speakerItems);
+  const effectiveSkippedIndices = [...new Set([...speakerSkippedIndices, ...resolveTtsSkippedIndices(
     { ...baseStory, content: baseStory.content.map((unit, index) => ({
       ...unit,
       TextJpVoice: script.rows[index]?.text ?? unit.TextJpVoice,
     })) },
     script,
-  );
+  )])].sort((a, b) => a - b);
   const unresolvedSpeakers = speakerItems.filter(item => item.requiresHuman && !item.resolution);
   const assemblyManifest = readJson(paths.assemblyManifest, null);
   const currentInputs = {
@@ -397,7 +407,9 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
   const ttsManifest = readJson(paths.ttsManifest, null);
   const ttsState = readJson(paths.ttsState, null);
   const ttsOutputStory = readJson(paths.ttsOutputStory, null);
-  const ttsTasks = Object.values(ttsManifest?.tasks ?? {});
+  const skippedIndices = new Set(effectiveSkippedIndices);
+  const ttsTasks = Object.entries(ttsManifest?.tasks ?? {})
+    .filter(([index]) => !skippedIndices.has(Number(index))).map(([, task]) => task);
   const ttsCompleted = ttsTasks.filter(task => String(task?.status).toUpperCase() === "COMPLETED").length;
   const ttsInputs = {
     speakers: speakers.digest,
@@ -458,6 +470,7 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
         generationCount: Number(state.voice?.scriptGeneration ?? 0),
         editCount: listRecords(paths.scriptEdits).length,
         effectiveSkippedIndices,
+        speakerSkippedIndices,
       },
       tts: {
         exists: Boolean(ttsManifest || ttsState),
@@ -867,6 +880,7 @@ export function recordSpeakerScan(identityOrId, items, metadata = {}) {
 
 function normalizeSpeakerResolution(item, resolution) {
   const type = String(resolution?.type ?? "");
+  if (type === "silent") return { type: "silent" };
   if (type === "npc") {
     return { type: "npc", preset: "anonymous-npc-v4" };
   }
@@ -885,7 +899,7 @@ function normalizeSpeakerResolution(item, resolution) {
     }
     return { type, stableKey: resolvedKey, characterName };
   }
-  throw new Error("Speaker resolution must be character, npc, or collective");
+  throw new Error("Speaker resolution must be character, npc, collective, or silent");
 }
 
 export function updateSpeakerResolutions(identityOrId, stableKeys, resolution, note = "") {
@@ -1014,6 +1028,9 @@ export function productionInputStory(identityOrId, { includeCn = true, includeSc
   const story = structuredClone(readJson(paths.baseStory));
   if (includeCn) mergeRowsIntoStory(story, readJson(paths.cn).rows, "TextCn");
   if (includeScript) mergeRowsIntoStory(story, readJson(paths.script).rows, "TextJpVoice");
+  for (const index of silentSpeakerIndices(story, readJson(paths.speakers).items)) {
+    story.content[index].VoiceJp = "";
+  }
   return story;
 }
 

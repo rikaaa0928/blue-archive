@@ -651,7 +651,7 @@ function replaceScriptSpeaker(unit, sourceSpeaker, nextSpeaker) {
   );
 }
 
-function prepareProductionVoiceInput(workspace, { requireScript = true } = {}) {
+export function prepareProductionVoiceInput(workspace, { requireScript = true } = {}) {
   const production = getProduction(workspace.id, { includeStory: false, includeHistory: false });
   if (!production.voice.speakers.ready) throw new Error("Resolve all speaker exceptions first");
   if (requireScript && !production.voice.script.ready) {
@@ -659,6 +659,10 @@ function prepareProductionVoiceInput(workspace, { requireScript = true } = {}) {
   }
   const story = productionInputStory(workspace.id, { includeCn: true, includeScript: true });
   const items = production.voice.speakers.items;
+  for (const index of production.voice.script.speakerSkippedIndices) {
+    story.content[index].TextJpVoice = "";
+    story.content[index].VoiceJp = "";
+  }
   const speakerReviews = [];
   for (const item of items) {
     const resolution = item.resolution;
@@ -793,12 +797,12 @@ function runProductionTts(workspace, stage, params = {}) {
   return { paths, production };
 }
 
-function productionReferencePrepare(workspace) {
+export function productionReferencePrepare(workspace) {
   const before = prepareProductionVoiceInput(workspace, { requireScript: false }).production;
   const story = productionInputStory(workspace.id, { includeCn: true, includeScript: true });
-  if (!productionVoiceIndices(story).length) {
+  if (!productionVoiceIndices(story).some(index => !before.voice.script.effectiveSkippedIndices.includes(index))) {
     writeReferenceArtifact(workspace.id, {}, {
-      note: "现有剧情语音完整，无需准备参考音",
+      note: "当前台词已有语音或已标记无语音，无需准备参考音",
       source: "existing-viewer-baseline",
     });
     return { stage: "production-reference-prepare", downloaded: [], speakers: 0 };
@@ -817,7 +821,7 @@ function productionReferencePrepare(workspace) {
   return { stage: "production-reference-prepare", downloaded, speakers: Object.keys(selections).length };
 }
 
-function productionTts(workspace, params) {
+export function productionTts(workspace, params = {}) {
   const current = getProduction(workspace.id, { includeStory: false, includeHistory: false });
   const canonicalInput = productionInputStory(workspace.id, { includeCn: true, includeScript: true });
   if (!productionTtsIndices(current, canonicalInput).length) {

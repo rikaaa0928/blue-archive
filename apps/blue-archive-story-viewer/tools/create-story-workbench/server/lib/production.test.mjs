@@ -7,6 +7,9 @@ import { parseCollectiveMemberKeys } from "../../lib/collective-members.mjs";
 import { getPlayerCharacterId } from "../../../create-story/ba-character-catalog.mjs";
 import {
   approveCn,
+  buildProductionStory,
+  productionInputStory,
+  silentSpeakerIndices,
   approveVoiceScript,
   buildStoryCharacterNameReferences,
   completeProductionPreview,
@@ -30,7 +33,7 @@ import {
 } from "./production.mjs";
 import { jsonDigest, storyDigest, workspaceDirectory } from "./utils.mjs";
 import { ensureWorkspace } from "./workspaces.mjs";
-import { productionTtsIndices } from "../stage-runner.mjs";
+import { productionTtsIndices, prepareProductionVoiceInput, productionReferencePrepare, productionTts } from "../stage-runner.mjs";
 
 const identity = { type: "other", storyId: "999999999902" };
 const candidateIdentity = { type: "other", storyId: "999999999903" };
@@ -472,4 +475,79 @@ test("regenerates inherited voice only for a speaker whose reference selection c
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('silent character resolution skips only its dialogue, preserves tracks and restores without losing manual line skips', () => {
+  const identity = { type:'other', storyId:'999999999910' };
+  const root=workspaceDirectory(identity);
+  fs.rmSync(root,{recursive:true,force:true});
+  try {
+    const workspace=ensureWorkspace(identity);
+    const base={GroupId:Number(identity.storyId),content:[
+      {ScriptKr:'1;new;00;hello\n2;other;00',TextJp:'こんにちは。',TextCn:'你好。',TextJpVoice:'[happy]こんにちは。',VoiceJp:'https://example.test/0.mp3'},
+      {ScriptKr:'2;other;00;reply\n1;new;00',TextJp:'はい。',TextCn:'好的。',TextJpVoice:'はい。',VoiceJp:''},
+      {ScriptKr:'#na;new;more',TextJp:'先生。',TextCn:'老师。',TextJpVoice:'先生。',VoiceJp:'https://example.test/2.mp3'},
+    ]};
+    initializeProduction(workspace.id,base,{source:'test'},{approveCnBaseline:true,approveVoiceScriptBaseline:true});
+    recordSpeakerScan(workspace.id,[
+      {stableKey:'new',sourceSpeaker:'new',requiresHuman:true,reason:'japanese-voice-missing',resolution:null},
+      {stableKey:'other',sourceSpeaker:'other',requiresHuman:false,resolution:{type:'character',stableKey:'other',characterName:'other'}},
+    ]);
+    setVoiceScriptSkip(workspace.id,1,true);
+    const before=getProduction(workspace.id);
+    updateSpeakerResolution(workspace.id,'new',{type:'silent'},'未上线，暂无参考音');
+    const current=getProduction(workspace.id);
+    assert.equal(current.voice.speakers.ready,true);
+    assert.deepEqual(current.voice.script.speakerSkippedIndices,[0,2]);
+    assert.deepEqual(current.voice.script.effectiveSkippedIndices,[0,1,2]);
+    assert.equal(current.voice.script.digest,before.voice.script.digest);
+    assert.equal(current.cn.digest,before.cn.digest);
+    const prepared=prepareProductionVoiceInput(workspace);
+    assert.equal(prepared.story.content[0].TextJpVoice,'');
+    assert.equal(prepared.story.content[2].TextJpVoice,'');
+    assert.equal(prepared.story.content[1].TextJpVoice,'はい。');
+    assert.equal(current.story[0].TextJpVoice,'[happy]こんにちは。');
+    assert.equal(productionInputStory(workspace.id).content[0].VoiceJp,'');
+    assert.deepEqual(productionTtsIndices(current,base),[]);
+    updateSpeakerResolution(workspace.id,'new',{type:'character',stableKey:'new',characterName:'新角色'});
+    const restored=getProduction(workspace.id);
+    assert.deepEqual(restored.voice.script.speakerSkippedIndices,[]);
+    assert.deepEqual(restored.voice.script.effectiveSkippedIndices,[1]);
+    assert.equal(productionInputStory(workspace.id).content[0].VoiceJp,base.content[0].VoiceJp);
+  } finally {fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('line-scoped silence does not mute other question-mark speakers', () => {
+  const story={content:[{ScriptKr:'#na;???;one'},{ScriptKr:'#na;???;two'}]};
+  assert.deepEqual(silentSpeakerIndices(story,[{storyIndex:0,sourceSpeaker:'???',resolution:{type:'silent'}}]),[0]);
+});
+
+test('an entirely silent cast completes the voice stage and assembly without synthesis or stale failed-task gates', () => {
+  const identity={type:'other',storyId:'999999999911'};
+  const root=workspaceDirectory(identity);
+  fs.rmSync(root,{recursive:true,force:true});
+  try {
+    const workspace=ensureWorkspace(identity);
+    const base=story();base.content[1]={...base.content[1],ScriptKr:'1;other;00;reply',TextJp:'はい。',TextJpVoice:'はい。',VoiceJp:'https://example.test/old.mp3'};
+    initializeProduction(workspace.id,base,{source:'test'},{approveCnBaseline:true,approveVoiceScriptBaseline:true});
+    recordSpeakerScan(workspace.id,['테스트','other'].map(key=>({stableKey:key,sourceSpeaker:key,requiresHuman:true,reason:'japanese-voice-missing',resolution:null})));
+    updateSpeakerResolutions(workspace.id,['테스트','other'],{type:'silent'});
+    assert.equal(productionReferencePrepare(workspace).speakers,0);
+    const manifest=getProduction(workspace.id).voice.tts.manifestPath;
+    fs.mkdirSync(path.dirname(manifest),{recursive:true});
+    fs.writeFileSync(manifest,JSON.stringify({tasks:{0:{index:0,status:'FAILED'},1:{index:1,status:'FAILED'}}}));
+    const result=productionTts(workspace);
+    assert.equal(result.reusedExistingVoice,true);
+    assert.equal(result.voicedRows,0);
+    const current=getProduction(workspace.id);
+    assert.equal(current.voice.tts.voiceStoryReady,true);
+    assert.equal(current.voice.tts.total,0);
+    assert.equal(current.voice.references.ready,true);
+    const assembled=buildProductionStory(workspace.id);
+    assert.equal(assembled.assembly.current,true);
+    const artifact=JSON.parse(fs.readFileSync(assembled.paths.assemblyStory,'utf8'));
+    assert.deepEqual(artifact.content.map(row=>row.VoiceJp),['','']);
+    assert.deepEqual(artifact.content.map(row=>row.TextJp),base.content.map(row=>row.TextJp));
+    assert.deepEqual(artifact.content.map(row=>row.ScriptKr),base.content.map(row=>row.ScriptKr));
+  } finally {fs.rmSync(root,{recursive:true,force:true});}
 });

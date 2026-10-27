@@ -127,7 +127,8 @@
       <section v-else-if="section === 'production-voice'" class="voice-stack">
         <section class="stage-card">
           <div class="stage-heading"><div><p class="eyebrow">SPEAKERS & REFERENCES</p><h2>说话人与参考音</h2></div><span :class="['badge', production.voice.speakers.ready ? 'completed' : 'ready']">{{ speakerStateLabel }}</span></div>
-          <p class="stage-description">角色信息库可唯一匹配且有日语语音时自动确认。这里仅列出未知、团体、NPC、无语音或多候选等例外。</p>
+          <p class="stage-description">角色信息库可唯一匹配且有日语语音时自动确认。这里仅列出未知、团体、NPC、无语音或多候选等例外。尚无声音素材的角色可选“暂不配音”，保留画面与字幕。</p>
+          <label><input v-model="showAllSpeakers" type="checkbox" /> 显示已自动确认的角色</label>
           <button v-if="!production.voice.speakers.scannedAt" class="primary" :disabled="busy" @click="run('production-speaker-scan')">自动识别说话人</button>
           <button v-else class="ghost small" :disabled="busy" @click="rescanSpeakers">重新扫描说话人</button>
           <div v-if="production.voice.speakers.scannedAt" class="speaker-review-layout">
@@ -155,6 +156,7 @@
                 <select v-model="speakerBatchDraft.type">
                   <option value="character">批量映射到角色</option>
                   <option value="npc">批量使用 NPC 音色</option>
+                  <option value="silent">批量暂不配音</option>
                 </select>
                 <select v-if="speakerBatchDraft.type === 'character'" v-model="speakerBatchDraft.stableKey" @change="fillBatchSpeakerCharacterName">
                   <option value="">选择目标角色</option>
@@ -187,7 +189,7 @@
                 </div>
                 <div class="speaker-resolution-fields">
                   <select v-model="speakerDraft[item.stableKey].type">
-                    <option value="character">映射到角色</option><option value="npc">使用预制 NPC 音色</option><option v-if="item.reason === 'collective-speaker'" value="collective">团体发言成员</option>
+                    <option value="character">映射到角色</option><option value="npc">使用预制 NPC 音色</option><option value="silent">暂不配音（声音留空）</option><option v-if="item.reason === 'collective-speaker'" value="collective">团体发言成员</option>
                   </select>
                   <select v-if="speakerDraft[item.stableKey].type === 'character'" v-model="speakerDraft[item.stableKey].stableKey" @change="fillSpeakerCharacterName(item)">
                     <option value="">选择目标角色</option>
@@ -195,6 +197,7 @@
                   </select>
                   <input v-if="speakerDraft[item.stableKey].type === 'character'" v-model.trim="speakerDraft[item.stableKey].characterName" placeholder="中文名" />
                   <input v-if="speakerDraft[item.stableKey].type === 'collective'" v-model.trim="speakerDraft[item.stableKey].membersText" placeholder="韩文稳定 key，逗号分隔" />
+                  <small v-if="speakerDraft[item.stableKey].type === 'silent'">该角色相关台词不准备参考音、不生成语音；画面、字幕和配音稿保留，可随时恢复角色映射。</small>
                   <button class="primary small" @click="saveSpeaker(item)">保存判断</button>
                 </div>
               </article>
@@ -261,7 +264,7 @@
               <b>#{{ row.index }}</b><div class="source-languages"><p><span>日文原文</span><em lang="ja">{{ row.TextJp || '（无）' }}</em></p><p><span>中文参考</span><em>{{ row.TextCn || '（无）' }}</em></p></div>
               <textarea v-if="production.voice.script.ready" v-model="scriptDraft[row.index]" rows="2" lang="ja" />
               <div v-else class="voice-script-preview"><span>生成的配音稿</span><p lang="ja">{{ row.TextJpVoice || '（无配音稿）' }}</p></div>
-              <label v-if="production.voice.script.ready" class="skip-control"><input type="checkbox" :checked="skippedSet.has(row.index)" @change="toggleSkip(row.index, $event.target.checked)" /> 不生成语音</label>
+              <label v-if="production.voice.script.ready" class="skip-control"><input type="checkbox" :checked="skippedSet.has(row.index)" :disabled="production.voice.script.speakerSkippedIndices.includes(row.index)" :title="production.voice.script.speakerSkippedIndices.includes(row.index) ? '该角色已设为暂不配音，请先恢复角色映射' : ''" @change="toggleSkip(row.index, $event.target.checked)" /> 不生成语音</label>
               <span v-else-if="skippedSet.has(row.index)" class="skip-pill">无语音</span>
             </article>
           </div>
@@ -454,7 +457,8 @@ const cnChangedCount = computed(() => (production.value?.story || []).filter(row
 const scriptChangedCount = computed(() => (production.value?.story || []).filter(row => scriptDraft.value[row.index] !== row.TextJpVoice).length);
 function saveCn() { const changes = production.value.story.filter(row => cnDraft.value[row.index] !== row.TextCn).map(row => ({ index: row.index, text: cnDraft.value[row.index] })); mutate("/cn", "PATCH", { changes, note: cnEditNote.value }); }
 function saveScript() { const changes = production.value.story.filter(row => scriptDraft.value[row.index] !== row.TextJpVoice).map(row => ({ index: row.index, text: scriptDraft.value[row.index] })); mutate("/voice-script", "PATCH", { changes, note: scriptEditNote.value }); }
-const humanSpeakers = computed(() => production.value?.voice.speakers.items.filter(item => item.requiresHuman) || []);
+const showAllSpeakers = ref(false);
+const humanSpeakers = computed(() => production.value?.voice.speakers.items.filter(item => showAllSpeakers.value || item.requiresHuman || item.resolution?.type === "silent") || []);
 const storyCharacterNameReferences = computed(() => production.value?.voice.speakers.characterNameReferences || []);
 const storyCharacterNameReferenceByKey = computed(() => new Map(storyCharacterNameReferences.value.map(item => [item.stableKey, item])));
 function speakerNameReference(item) { return storyCharacterNameReferenceByKey.value.get(item.sourceSpeaker) || storyCharacterNameReferenceByKey.value.get(item.stableKey); }
@@ -495,6 +499,13 @@ const speakerCharacterOptions = computed(() => {
 const allHumanSpeakersSelected = computed(() =>
   humanSpeakers.value.length > 0 && humanSpeakers.value.every(item => speakerBatchSelection.value.has(item.stableKey)));
 const referenceSpeakers = computed(() => { const byKey = new Map(knownSpeakers.value.map(item => [item.stableKey, item])); for (const item of production.value?.voice.speakers.items || []) { if (item.resolution?.type === "collective") for (const stableKey of item.resolution.members || []) if (!byKey.has(stableKey)) byKey.set(stableKey, { stableKey, characterName: stableKey }); } return [...byKey.values()]; });
+watch(referenceSpeakers, speakers => {
+  if (activeReferenceSpeaker.value && !speakers.some(item => item.stableKey === activeReferenceSpeaker.value)) {
+    activeReferenceSpeaker.value = "";
+    referenceDetail.value = null;
+    referenceSelected.value = new Set();
+  }
+});
 function fillSpeakerCharacterName(item) { const draft = speakerDraft.value[item.stableKey]; if (!draft || draft.type !== "character") return; const known = speakerCharacterOptions.value.find(candidate => candidate.stableKey === draft.stableKey); if (known) draft.characterName = known.characterName; }
 async function copyText(value) { const textarea = document.createElement("textarea"); textarea.value = value; textarea.style.position = "fixed"; textarea.style.opacity = "0"; document.body.appendChild(textarea); textarea.select(); const copied = document.execCommand("copy"); textarea.remove(); if (copied) return; if (navigator.clipboard) { await navigator.clipboard.writeText(value); return; } throw new Error("无法复制韩文稳定 key，请手动选择文本复制"); }
 async function copySpeakerKey(stableKey) { try { await copyText(stableKey); copiedSpeakerKey.value = stableKey; window.clearTimeout(copiedSpeakerKeyTimer); copiedSpeakerKeyTimer = window.setTimeout(() => { if (copiedSpeakerKey.value === stableKey) copiedSpeakerKey.value = ""; }, 1600); } catch (cause) { emit("error", cause); } }
@@ -506,8 +517,8 @@ async function saveSpeakerBatch() {
   fillBatchSpeakerCharacterName();
   const stableKeys = [...speakerBatchSelection.value];
   if (!stableKeys.length) return;
-  const resolution = speakerBatchDraft.value.type === "npc"
-    ? { type: "npc" }
+  const resolution = ["npc", "silent"].includes(speakerBatchDraft.value.type)
+    ? { type: speakerBatchDraft.value.type }
     : { type: "character", stableKey: speakerBatchDraft.value.stableKey, characterName: speakerBatchDraft.value.characterName };
   speakerBatchSaving.value = true;
   try {
