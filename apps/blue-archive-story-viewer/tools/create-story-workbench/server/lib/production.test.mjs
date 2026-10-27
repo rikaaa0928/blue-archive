@@ -20,6 +20,8 @@ import {
   getProduction,
   initializeProduction,
   inspectAssembly,
+  resolveRecordingBranches,
+  validateProductionPreviewBranches,
   materializeProductionStory,
   recordCnGeneration,
   recordSpeakerScan,
@@ -360,6 +362,9 @@ test("requires a current validated recording before final preview approval", () 
   try {
     const workspace = ensureWorkspace(videoPreviewIdentity);
     const base = story();
+    base.content.unshift({ ScriptKr: '[s1] "one"\n[s2] "two"', TextJp: '[s1] 一\n[s2] 二', TextCn: '[s1] 一\n[s2] 二' });
+    base.content[1].SelectionGroup = 1;
+    base.content[2].SelectionGroup = 2;
     initializeProduction(workspace.id, base, { source: "test" });
     const current = getProduction(workspace.id);
     const productionRoot = current.paths.root;
@@ -382,10 +387,19 @@ test("requires a current validated recording before final preview approval", () 
       storyDigest: assemblyDigest,
     }, null, 2)}\n`);
 
+    assert.deepEqual(validateProductionPreviewBranches(workspace.id).preview.branches.defaultSelectionGroups, { 0: 1 });
+    assert.deepEqual(getProduction(workspace.id).preview.branches.checkedSelectionKeys, []);
     assert.throws(
       () => completeProductionPreview(workspace.id),
       /preview video first/u,
     );
+
+    const legacyBranches = {
+      schemaVersion: 1, defaultSelectionGroups: { 0: 2 },
+      checkedSelectionKeys: ["0:1"], updatedAt: "previous-recording",
+    };
+    fs.writeFileSync(path.join(productionRoot, "branch-decisions.json"), JSON.stringify(legacyBranches));
+    assert.deepEqual(validateProductionPreviewBranches(workspace.id).preview.branches, legacyBranches);
 
     const videoPath = path.join(productionRoot, "preview.mp4");
     fs.writeFileSync(videoPath, "validated-video-placeholder");
@@ -393,9 +407,7 @@ test("requires a current validated recording before final preview approval", () 
       schemaVersion: 1,
       completedAt: new Date().toISOString(),
       assemblyDigest,
-      branchDigest: jsonDigest({
-        defaultSelectionGroups: {}, checkedSelectionKeys: [], updatedAt: null,
-      }),
+      branchDigest: jsonDigest(getProduction(workspace.id).preview.branches),
       output: videoPath,
       validation: { ffprobe: true, fullDecode: true },
     }, null, 2)}\n`);
@@ -550,4 +562,14 @@ test('an entirely silent cast completes the voice stage and assembly without syn
     assert.deepEqual(artifact.content.map(row=>row.TextJp),base.content.map(row=>row.TextJp));
     assert.deepEqual(artifact.content.map(row=>row.ScriptKr),base.content.map(row=>row.ScriptKr));
   } finally {fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test("recording defaults preserve valid choices and legacy metadata while filling missing or invalid defaults", () => {
+  const stored = { defaultSelectionGroups: { 0: 2, 10: 99 }, checkedSelectionKeys: ["0:1"], updatedAt: "previous" };
+  const choices = [0, 10, 20].map(index => ({ index, options: [{ selectionGroup: -1 }, { selectionGroup: 1 }, { selectionGroup: 2 }] }));
+  assert.deepEqual(resolveRecordingBranches(stored, choices), {
+    ...stored, defaultSelectionGroups: { 0: 2, 10: 1, 20: 1 },
+  });
+  assert.deepEqual(stored.defaultSelectionGroups, { 0: 2, 10: 99 });
+  assert.deepEqual(resolveRecordingBranches(stored, []), stored);
 });

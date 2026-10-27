@@ -258,9 +258,6 @@ function choiceApprovalBlocker(issue, playback) {
   if (issue.kind !== "choice") return "";
   const branches = (issue.options ?? []).filter(option => option.isBranch);
   if (!branches.length) return "";
-  const unchecked = branches.filter(option =>
-    !(playback.checkedSelectionKeys ?? []).includes(`${issue.index}:${option.selectionGroup}`));
-  if (unchecked.length) return "every response branch must be checked first";
   const selectedGroup = Number(playback.defaultSelectionGroups?.[issue.index]);
   if (!branches.some(option => option.selectionGroup === selectedGroup)) {
     return "a recording default branch must be selected first";
@@ -512,14 +509,6 @@ export function reviewSummary(draft) {
   const values = draft.issues.map(issue => skipped.has(issue.index)
     ? "approved"
     : draft.decisions[issue.id]);
-  const requiredBranches = draft.issues.flatMap(issue => issue.kind === "choice"
-    ? (issue.options ?? [])
-      .filter(option => option.isBranch)
-      .map(option => `${issue.index}:${option.selectionGroup}`)
-    : []);
-  const missingBranches = requiredBranches.filter(
-    key => !(draft.playback.checkedSelectionKeys ?? []).includes(key),
-  );
   const branchPages = draft.issues.flatMap(issue => issue.kind === "choice" &&
     (issue.options ?? []).some(option => option.isBranch) ? [issue] : []);
   const missingDefaultSelections = branchPages.flatMap(issue => {
@@ -533,7 +522,7 @@ export function reviewSummary(draft) {
     approved: values.filter(value => value === "approved").length,
     pending: values.filter(value => value === "pending").length,
     rejected: values.filter(value => value === "rejected").length,
-    missingBranches,
+    missingBranches: [],
     missingDefaultSelections,
     playbackRequired,
     playbackComplete: !playbackRequired || Boolean(draft.playback.defaultComplete),
@@ -548,9 +537,6 @@ export function approveReview(workspaceId, tool) {
   }
   if (tool === "tool1" && !summary.playbackComplete) {
     throw new Error("The default story path must be played through before approval");
-  }
-  if (tool === "tool1" && summary.missingBranches.length) {
-    throw new Error(`Unchecked choice pages: ${summary.missingBranches.join(", ")}`);
   }
   if (tool === "tool1" && summary.missingDefaultSelections.length) {
     throw new Error(

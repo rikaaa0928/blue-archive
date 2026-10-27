@@ -269,6 +269,18 @@ export function inspectAssembly(story) {
   return { errors, choices };
 }
 
+export function resolveRecordingBranches(branches, choices) {
+  const defaultSelectionGroups = { ...branches.defaultSelectionGroups };
+  for (const choice of choices) {
+    const options = choice.options.filter(option => option.selectionGroup > 0);
+    if (options.length && !options.some(option =>
+      option.selectionGroup === Number(defaultSelectionGroups[choice.index]))) {
+      defaultSelectionGroups[choice.index] = options[0].selectionGroup;
+    }
+  }
+  return { ...branches, defaultSelectionGroups };
+}
+
 export function productionPaths(identityOrId) {
   return pathsFor(identityOrId);
 }
@@ -401,7 +413,7 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
     skipped: jsonDigest(effectiveSkippedIndices),
   };
   const preview = readJson(paths.preview, null);
-  const branchDecisions = readJson(paths.branchDecisions, {
+  const storedBranchDecisions = readJson(paths.branchDecisions, {
     defaultSelectionGroups: {}, checkedSelectionKeys: [], updatedAt: null,
   });
   const ttsManifest = readJson(paths.ttsManifest, null);
@@ -426,6 +438,7 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
   );
   const assemblyStory = assemblyCurrent ? readJson(paths.assemblyStory) : null;
   const inspection = assemblyStory ? inspectAssembly(assemblyStory) : { errors: [], choices: [] };
+  const branchDecisions = resolveRecordingBranches(storedBranchDecisions, inspection.choices);
   const publicPath = publicStoryPath(paths.workspace.identity);
   const publicStory = readJson(publicPath, null);
   const recording = readJson(paths.recording, null);
@@ -1047,15 +1060,14 @@ export function updateProductionBranches(identityOrId, patch = {}) {
       ...existing.defaultSelectionGroups,
       ...(patch.defaultSelectionGroups ?? {}),
     },
-    checkedSelectionKeys: patch.checkedSelectionKeys === undefined
-      ? existing.checkedSelectionKeys
-      : [...new Set(patch.checkedSelectionKeys.map(String))].sort(),
+    // Keep legacy metadata stable so existing validated recordings remain current.
+    checkedSelectionKeys: existing.checkedSelectionKeys,
     updatedAt: nowIso(),
   };
   writeJsonAtomic(paths.branchDecisions, next);
   appendRecord(paths.branchEdits, "branch-edit-", {
     editedAt: nowIso(),
-    note: String(patch.note || "最终预览中调整分支确认或录制默认选项"),
+    note: String(patch.note || "最终预览中调整录制默认选项"),
     before: existing,
     after: next,
   });
@@ -1069,10 +1081,6 @@ export function validateProductionPreviewBranches(identityOrId) {
     throw new Error(`Story structure errors: ${production.assembly.inspection.errors.join("; ")}`);
   }
   const branches = production.preview.branches;
-  const requiredKeys = production.assembly.inspection.choices.flatMap(choice =>
-    choice.options.filter(option => option.selectionGroup > 0).map(option => option.key));
-  const missingChecks = requiredKeys.filter(key => !branches.checkedSelectionKeys.includes(key));
-  if (missingChecks.length) throw new Error(`Unchecked choice branches: ${missingChecks.join(", ")}`);
   const missingDefaults = production.assembly.inspection.choices.filter(choice =>
     choice.options.some(option => option.selectionGroup > 0) &&
     !choice.options.some(option => option.selectionGroup > 0 &&
@@ -1095,7 +1103,6 @@ export function completeProductionPreview(identityOrId) {
     completedAt: nowIso(),
     assemblyDigest: production.assembly.manifest.storyDigest,
     branchDigest: jsonDigest(branches),
-    checkedSelectionKeys: branches.checkedSelectionKeys,
     defaultSelectionGroups: branches.defaultSelectionGroups,
   });
   return getProduction(identityOrId, { includeStory: false });
@@ -1104,7 +1111,7 @@ export function completeProductionPreview(identityOrId) {
 export function materializeProductionStory(identityOrId) {
   const paths = ensureProduction(identityOrId);
   const production = getProduction(identityOrId, { includeStory: false, includeHistory: false });
-  if (!production.preview.complete) throw new Error("Confirm the current preview video and branch checks first");
+  if (!production.preview.complete) throw new Error("Confirm the current preview video first");
   const story = readJson(paths.assemblyStory);
   const destination = publicStoryPath(paths.workspace.identity);
   writeJsonAtomic(destination, story);

@@ -328,7 +328,7 @@ test("distinguishes real SelectionGroup branches from a single continue option",
     assert.deepEqual(choices[0].options.map(option => option.selectionGroup), [1, 2]);
     assert.deepEqual(choices[0].options.map(option => option.responseIndex), [1, 2]);
     assert.equal(choices[1].options[0].isBranch, false);
-    assert.deepEqual(reviewSummary(draft).missingBranches, ["0:1", "0:2"]);
+    assert.deepEqual(reviewSummary(draft).missingBranches, []);
     assert.deepEqual(reviewSummary(draft).missingDefaultSelections, [0]);
     let updated = updateReview(workspace.id, "tool1", {
       playback: {
@@ -336,15 +336,13 @@ test("distinguishes real SelectionGroup branches from a single continue option",
         defaultSelectionGroups: { 0: 2 },
       },
     });
-    assert.deepEqual(reviewSummary(updated).missingBranches, ["0:2"]);
+    assert.deepEqual(reviewSummary(updated).missingBranches, []);
     assert.deepEqual(reviewSummary(updated).missingDefaultSelections, []);
     assert.deepEqual(updated.playback.defaultSelectionGroups, { 0: 2 });
-    assert.throws(
-      () => updateReview(workspace.id, "tool1", {
-        decision: { issueId: choices[0].id, value: "approved" },
-      }),
-      /every response branch must be checked first/u,
-    );
+    updated = updateReview(workspace.id, "tool1", {
+      decision: { issueId: choices[0].id, value: "approved" },
+    });
+    assert.equal(updated.decisions[choices[0].id], "approved");
     updated = updateReview(workspace.id, "tool1", {
       playback: {
         defaultComplete: true,
@@ -359,7 +357,7 @@ test("distinguishes real SelectionGroup branches from a single continue option",
     updated = updateReview(workspace.id, "tool1", {
       playback: { checkedSelectionKeys: ["0:1"] },
     });
-    assert.equal(updated.decisions[choices[0].id], "pending");
+    assert.equal(updated.decisions[choices[0].id], "approved");
     updated = updateReview(workspace.id, "tool1", {
       playback: { checkedSelectionKeys: ["0:1", "0:2"] },
     });

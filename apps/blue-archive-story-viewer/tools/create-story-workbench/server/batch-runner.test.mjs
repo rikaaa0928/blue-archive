@@ -97,13 +97,13 @@ test("one-click completion accepts candidates and advances through recording", (
     assembly: { current: true, inspection: { errors: [], choices: [choice] } },
   });
   assert.deepEqual(nextBatchStep(state(), assembled, "complete"), {
-    action: "production-branches-default",
+    action: "production-record",
   });
   const previouslySelected = {
     ...assembled,
     preview: {
       branches: {
-        checkedSelectionKeys: ["12:1", "12:2"],
+        checkedSelectionKeys: [],
         defaultSelectionGroups: { 12: 2 },
       },
     },
@@ -115,7 +115,7 @@ test("one-click completion accepts candidates and advances through recording", (
     ...assembled,
     preview: {
       branches: {
-        checkedSelectionKeys: ["12:1", "12:2"],
+        checkedSelectionKeys: [],
         defaultSelectionGroups: { 12: 1 },
       },
     },

@@ -10,7 +10,6 @@ import {
   buildProductionStory,
   getProduction,
   hasProduction,
-  updateProductionBranches,
   updateSpeakerResolution,
 } from "./lib/production.mjs";
 import { reconcileWorkspace } from "./lib/reconcile.mjs";
@@ -58,15 +57,6 @@ export function nextBatchStep(state, production = null, mode = "review") {
       label: `结构检查失败：${production.assembly.inspection.errors.join("；")}`,
     };
   }
-  const choices = production.assembly.inspection.choices;
-  const checked = new Set(production.preview.branches.checkedSelectionKeys);
-  const branchesReady = choices.every(choice => {
-    const options = choice.options.filter(option => option.selectionGroup > 0);
-    return options.every(option => checked.has(option.key)) &&
-      (!options.length || options.some(option => option.selectionGroup ===
-        Number(production.preview.branches.defaultSelectionGroups[choice.index])));
-  });
-  if (!branchesReady) return { action: "production-branches-default" };
   const anonymousNpcs = (production.voice.speakers.items ?? []).filter(item =>
     item.resolution?.type === "npc" &&
     String(item.sourceSpeaker ?? "").normalize("NFKC").replace(/\s/gu, "") === "???");
@@ -155,25 +145,6 @@ function runInlineAction(workspace, action) {
   }
   if (action === "production-assemble") {
     buildProductionStory(workspace.id);
-    return true;
-  }
-  if (action === "production-branches-default") {
-    const production = getProduction(workspace.id, { includeStory: false, includeHistory: false });
-    const defaultSelectionGroups = {};
-    const checkedSelectionKeys = [];
-    for (const choice of production.assembly.inspection.choices) {
-      const options = choice.options.filter(option => option.selectionGroup > 0);
-      checkedSelectionKeys.push(...options.map(option => option.key));
-      const existing = Number(production.preview.branches.defaultSelectionGroups[choice.index]);
-      if (options.length && !options.some(option => option.selectionGroup === existing)) {
-        defaultSelectionGroups[choice.index] = options[0].selectionGroup;
-      }
-    }
-    updateProductionBranches(workspace.id, {
-      defaultSelectionGroups,
-      checkedSelectionKeys,
-      note: "批处理检查全部分支，并仅为缺少有效默认值的选择页补选第一个分支",
-    });
     return true;
   }
   return false;

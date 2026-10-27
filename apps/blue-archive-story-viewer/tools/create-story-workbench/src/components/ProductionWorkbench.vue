@@ -299,7 +299,7 @@
 
       <section v-else class="stage-card">
         <div class="stage-heading"><div><p class="eyebrow">FINAL ASSEMBLY & PREVIEW</p><h2>装配与最终预览</h2></div><span :class="['badge', production.assembly.current ? 'completed' : 'ready']">{{ production.assembly.current ? '产物最新' : '需要重新装配' }}</span></div>
-        <p class="stage-description">在这里才检查剧情结构、选择页跳转、录制默认分支和完整播放。默认分支修改只影响预览与录制，不创建新的大版本。</p>
+        <p class="stage-description">在这里检查剧情结构和完整播放。未设置的录制分支自动使用第一个有效选项，也可在下方更换默认分支。</p>
         <div class="final-readiness">
           <span :class="{ yes: production.cn.ready }">简中字幕</span><span :class="{ yes: production.voice.speakers.ready }">说话人</span><span :class="{ yes: production.voice.references.ready }">参考音</span><span :class="{ yes: production.voice.script.ready }">配音稿</span>
         </div>
@@ -311,7 +311,6 @@
             <article v-for="choice in production.assembly.inspection.choices" :key="choice.index" class="choice-review">
               <b>选择页 #{{ choice.index }}</b>
               <label v-for="option in choice.options.filter(item => item.selectionGroup > 0)" :key="option.key">
-                <input type="checkbox" :checked="checkedBranches.has(option.key)" @change="setBranchChecked(option.key, $event.target.checked)" />
                 <span>{{ option.textCn || option.textJp }}<small>Group {{ option.selectionGroup }} → #{{ option.responseIndex }}</small></span>
                 <input type="radio" :name="`default-${choice.index}`" :checked="Number(production.preview.branches.defaultSelectionGroups[choice.index]) === option.selectionGroup" @change="setDefaultBranch(choice.index, option.selectionGroup)" /> 默认录制
               </label>
@@ -320,7 +319,7 @@
           <section class="final-player-frame">
             <div class="section-title"><div><h3>最终预览视频</h3><small>按默认录制分支生成；支持拖动、暂停和反复查看</small></div><span v-if="production.recording.current" class="badge completed">完整性验收通过</span></div>
             <video v-if="production.recording.current" :key="recordingVideoUrl" controls preload="metadata" :src="recordingVideoUrl" />
-            <div v-else class="player-placeholder">{{ finalRecordingReady ? '分支已准备好，可以生成预览视频' : '请先完成左侧分支确认与默认录制选择' }}</div>
+            <div v-else class="player-placeholder">{{ finalRecordingReady ? '可以生成预览视频' : '请先完成装配并修复剧情结构问题' }}</div>
             <div v-if="production.recording.current" class="recording-output">
               <div><b>录制方式</b><span>{{ production.recording.recordingMode === 'canvas' ? `Canvas · ${production.recording.adaptiveFrames ? '4K · 可变帧率（最高60fps）' : '4K60'} · ${production.recording.videoCodec === 'av1' ? 'AV1' : 'H.265'}` : '原方式' }}</span></div>
               <div v-if="production.recording.recordingMode === 'canvas'"><b>编码器</b><span>{{ production.recording.encoderBackend === 'svt-av1' ? 'SVT-AV1' : 'Chrome AV1' }}<template v-if="production.recording.encoderBackend !== 'svt-av1'"> · 缓冲 {{ production.recording.encoderQueue ?? 4 }} 帧</template></span></div>
@@ -354,7 +353,7 @@
           <article><b>01</b><div><strong>正式剧情 JSON</strong><small>当前装配已经写入 public/story</small></div><span class="badge completed">已完成</span></article>
           <article v-if="isEventStory"><b>02</b><div><strong>活动索引</strong><small>同一活动未完成全部章节时也可重复更新</small></div><span :class="['badge', production.eventIndex.current ? 'completed' : 'ready']">{{ production.eventIndex.current ? '已更新' : '待执行' }}</span><button class="ghost" :disabled="busy" @click="run('production-event-index')">更新活动索引</button></article>
           <article v-if="isMainStory"><b>02</b><div><strong>主线索引</strong><small>正式文件生成时已自动合并到页面增量索引</small></div><span class="badge completed">已更新</span></article>
-          <article><b>03</b><div><strong>录制默认分支</strong><small>来自上方最终分支确认，录制前由原子脚本写入并再次校验</small></div><span class="badge completed">已确认</span></article>
+          <article><b>03</b><div><strong>录制默认分支</strong><small>未设置时自动使用第一个有效选项；录制前再次校验</small></div><span class="badge completed">已设置</span></article>
           <article><b>04</b><div><strong>简中视频</strong><small>最终预览使用的视频即为正式录制产物</small></div><span class="badge completed">已录制并确认</span></article>
           <article><b>05</b><div><strong>视频产物验收</strong><small>ffprobe 元数据检查与 FFmpeg 全量解码</small><template v-if="production.recording.current"><code>{{ production.recording.output }}</code></template></div><span :class="['badge', production.recording.current ? 'completed' : 'locked']">{{ production.recording.current ? '验收通过' : '等待录制' }}</span></article>
           <article><b>06</b><div><strong>剧情封面</strong><small>录制完成后选择或上传当前片段的正式封面</small></div><span :class="['badge', status?.cover.complete ? 'completed' : 'ready']">{{ status?.cover.complete ? '已选择' : '待选择' }}</span></article>
@@ -535,11 +534,9 @@ async function saveReference() { const stableKey = activeReferenceSpeaker.value;
 const skippedSet = computed(() => new Set(production.value?.voice.script.effectiveSkippedIndices || []));
 function toggleSkip(index, skipped) { mutate("/voice-script/skip", "POST", { index, skipped }); }
 async function assemble() { await mutate("/assemble", "POST", {}); }
-const checkedBranches = computed(() => new Set(production.value?.preview.branches.checkedSelectionKeys || []));
-const finalRecordingReady = computed(() => { const current = production.value; if (!current?.assembly.current || current.assembly.inspection.errors.length) return false; const branches = current.preview.branches; const choices = current.assembly.inspection.choices; const allChecked = choices.flatMap(choice => choice.options.filter(option => option.selectionGroup > 0).map(option => option.key)).every(key => checkedBranches.value.has(key)); const allDefaulted = choices.every(choice => { const options = choice.options.filter(option => option.selectionGroup > 0); return !options.length || options.some(option => option.selectionGroup === Number(branches.defaultSelectionGroups[choice.index])); }); return allChecked && allDefaulted; });
+const finalRecordingReady = computed(() => Boolean(production.value?.assembly.current && !production.value.assembly.inspection.errors.length));
 const recordingVideoUrl = computed(() => `/api/workspaces/${encodeURIComponent(props.workspaceId)}/production/recording/video?v=${encodeURIComponent(production.value?.recording.completedAt || '')}`);
 async function revealRecording() { try { await api("/recording/reveal", { method: "POST", body: "{}" }); } catch (cause) { emit("error", cause); } }
-function setBranchChecked(key, checked) { const next = new Set(checkedBranches.value); if (checked) next.add(key); else next.delete(key); mutate("/branches", "PATCH", { checkedSelectionKeys: [...next] }); }
 function setDefaultBranch(index, selectionGroup) { mutate("/branches", "PATCH", { defaultSelectionGroups: { [index]: selectionGroup } }); }
 function completePreview() { mutate("/preview/complete", "POST", {}); }
 async function materializeStory() { if (!window.confirm("将当前装配生成到 public/story，作为播放器和录制输入，确认继续？")) return; await mutate("/formal-story", "POST", { confirmed: true }); }
