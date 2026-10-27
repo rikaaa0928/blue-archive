@@ -83,3 +83,11 @@ test("replaces a regular dialogue speaker without touching scene commands", () =
     "#all;hide\n3;츠루기;00;대사\n#3;a",
   );
 });
+
+test('localized names for explicit groups do not turn them into concrete characters', () => {
+  assert.equal(shouldReviewAsCollectiveScenarioSpeaker('일동', '一同'), true);
+  assert.equal(shouldReviewAsCollectiveScenarioSpeaker(' 전원 ', '全員'), true);
+  assert.equal(shouldReviewAsCollectiveScenarioSpeaker('모두', '大家'), true);
+  assert.equal(shouldReviewAsCollectiveScenarioSpeaker('코하루 정의실현부', '小春'), false);
+  assert.equal(shouldReviewAsCollectiveScenarioSpeaker('아이리', '爱莉'), false);
+});

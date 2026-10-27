@@ -104,6 +104,9 @@ export function shouldReviewAsCollectiveScenarioSpeaker(
   speaker,
   resolvedCharacterName = "",
 ) {
+  const stableKey = String(speaker ?? "").normalize("NFKC").replace(/\s+/gu, "");
+  // These table entries name groups even when localization supplies e.g. 一同.
+  if (/^(?:일동|전원|모두)$/u.test(stableKey)) return true;
   return !String(resolvedCharacterName ?? "").trim() &&
     isCollectiveScenarioSpeaker(speaker);
 }
