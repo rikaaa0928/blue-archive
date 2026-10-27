@@ -266,6 +266,19 @@ def extract_spine_from_bundles(
     return sorted(set(extracted_rel_paths))
 
 
+def find_media_resource(
+    rel_path: str, resources: AssetCollection
+) -> AssetRecord | None:
+    clean_rel = rel_path.lstrip("/")
+    # Shared backgrounds can live in the client's Prologue package.
+    for package in ("GameData", "Prologue"):
+        target = f"Media/{package}/{clean_rel}".casefold()
+        for resource in resources:
+            if resource.asset_type is AssetType.media and resource.path.casefold() == target:
+                return resource
+    return None
+
+
 def extract_media_or_ui_asset(
     rel_path: str,
     resources: AssetCollection,
@@ -274,13 +287,7 @@ def extract_media_or_ui_asset(
     output_dir: Path,
 ) -> list[str]:
     clean_rel = rel_path.lstrip("/")
-    target_media_path = f"Media/GameData/{clean_rel}".casefold()
-
-    matched_media: AssetRecord | None = None
-    for r in resources:
-        if r.asset_type is AssetType.media and r.path.casefold() == target_media_path:
-            matched_media = r
-            break
+    matched_media = find_media_resource(clean_rel, resources)
 
     if matched_media is not None:
         scope.downloader().verify_and_download(
