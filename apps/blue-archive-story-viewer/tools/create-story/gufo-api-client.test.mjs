@@ -78,3 +78,24 @@ test('GUFO polling performs reference WAV conversion, synthesis, MP3 conversion 
   await pollSingleTask({args,task,storyId:'test'});
   assert.equal(requests,1);
 });
+
+test('reference encoding is reused across adjacent lines, invalidated on file changes, and bounded to two files', async t => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { createGufoReferenceEncoder } = await import('./gufo-api-client.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-gufo-ref-cache-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const files = ['A', 'B', 'C'].map(name => path.join(root, `${name}.wav`));
+  for (const file of files) fs.writeFileSync(file, file);
+  let encodes = 0;
+  const encode = createGufoReferenceEncoder(file => { encodes++; return fs.readFileSync(file, 'utf8'); });
+  assert.equal(encode(files[0]), files[0]);
+  encode(files[0]);
+  assert.equal(encodes, 1);
+  fs.writeFileSync(files[0], 'new reference');
+  assert.equal(encode(files[0]), 'new reference');
+  assert.equal(encodes, 2);
+  encode(files[1]); encode(files[2]); encode(files[0]);
+  assert.equal(encodes, 5, 'evicted reference is re-encoded');
+});

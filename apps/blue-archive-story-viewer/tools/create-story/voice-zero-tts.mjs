@@ -1409,7 +1409,70 @@ async function createCollectiveTask(args, line, references, task) {
   };
 }
 
-async function pollTasks({ args, manifest, storyId, taskKeys }) {
+export async function pollGufoTasks({
+  args, manifest, storyId, taskKeys, onProgress = () => {},
+  poll = pollSingleTask, mix = mixCollectiveTask,
+}) {
+  const groups = new Map();
+  const collectives = [];
+  const results = new Map();
+  for (const taskKey of new Set(taskKeys)) {
+    const task = manifest.tasks[taskKey];
+    if (!task) continue;
+    if (task.kind === "collective") collectives.push(task);
+    const members = task.kind === "collective" ? Object.values(task.members || {}) : [task];
+    for (const member of members) {
+      const synthesis = member.synthesis || {};
+      const key = JSON.stringify([
+        synthesis.baseUrl, synthesis.model,
+        member.referenceId || synthesis.referenceAudioPath || member.speaker,
+        synthesis.voice, synthesis.referenceText,
+      ]);
+      const group = groups.get(key) || [];
+      group.push(member);
+      groups.set(key, group);
+    }
+  }
+  const queue = [...groups.values()].flat();
+  let next = 0;
+  let firstError;
+  const worker = async () => {
+    while (!firstError && next < queue.length) {
+      const task = queue[next++];
+      try {
+        results.set(task, await poll({ args, task, storyId }));
+      } catch (error) {
+        firstError ||= error;
+      } finally {
+        // Persist each completion before waiting for the other in-flight request.
+        try { onProgress(); } catch (error) { firstError ||= error; }
+      }
+    }
+  };
+  // Stop dispatching on failure, but drain both workers before saving/throwing.
+  await Promise.all([worker(), worker()]);
+  for (const task of collectives) {
+    const members = Object.values(task.members || {});
+    if (members.some(member => results.get(member)?.failed || member.status === "FAILED")) {
+      task.status = "FAILED";
+      task.retryCount = 2;
+    } else if (members.every(member => results.has(member))) {
+      const active = members.reduce((sum, member) => sum + results.get(member).active, 0);
+      if (active > 0) task.status = "PROCESSING";
+      else {
+        try { mix({ args, task, storyId }); } catch (error) { firstError ||= error; }
+      }
+    }
+    onProgress();
+  }
+  if (firstError) throw firstError;
+  return { active: [...results.values()].reduce((sum, result) => sum + result.active, 0) };
+}
+
+async function pollTasks({ args, manifest, storyId, taskKeys, onProgress }) {
+  if (args.provider === "gufo") {
+    return pollGufoTasks({ args, manifest, storyId, taskKeys, onProgress });
+  }
   let active = 0;
   for (const taskKey of taskKeys) {
     const task = manifest.tasks[taskKey];
@@ -2025,7 +2088,10 @@ async function main() {
     while (true) {
       let active;
       try {
-        ({ active } = await pollTasks({ args, manifest, storyId, taskKeys }));
+        ({ active } = await pollTasks({
+          args, manifest, storyId, taskKeys,
+          onProgress: () => saveManifest(manifestPath, manifest),
+        }));
       } finally {
         // Persist downloads and replacement task IDs even if a later line fails.
         saveManifest(manifestPath, manifest);

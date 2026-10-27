@@ -19,7 +19,30 @@ export function gufoReferenceAudio(audioPath) {
   } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
 }
 
-export async function requestGufoSpeech({ baseUrl, apiKey = '', model, text, voice = 'default', referenceAudioPath, referenceText, temperature = 0.8, timeoutMs = 600_000, fetchImpl = fetch, encodeReference = gufoReferenceAudio }) {
+export function createGufoReferenceEncoder(encode = gufoReferenceAudio) {
+  const cache = new Map();
+  return audioPath => {
+    const key = fs.realpathSync(audioPath);
+    const stat = fs.statSync(key);
+    const signature = JSON.stringify([stat.size, stat.mtimeMs, stat.ctimeMs, stat.ino]);
+    const existing = cache.get(key);
+    if (existing?.signature === signature) {
+      cache.delete(key);
+      cache.set(key, existing);
+      return existing.audio;
+    }
+    const audio = encode(key);
+    cache.delete(key);
+    cache.set(key, { signature, audio });
+    // Two adjacent reference groups fit without retaining every character's WAV.
+    while (cache.size > 2) cache.delete(cache.keys().next().value);
+    return audio;
+  };
+}
+
+const encodeCachedReference = createGufoReferenceEncoder();
+
+export async function requestGufoSpeech({ baseUrl, apiKey = '', model, text, voice = 'default', referenceAudioPath, referenceText, temperature = 0.8, timeoutMs = 600_000, fetchImpl = fetch, encodeReference = encodeCachedReference }) {
   if (!model || !String(text).trim()) throw new Error('GUFO model and text are required');
   const body = { model, input: text, voice, response_format: 'wav', temperature };
   if (referenceAudioPath) {
