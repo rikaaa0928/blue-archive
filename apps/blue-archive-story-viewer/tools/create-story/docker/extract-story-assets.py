@@ -355,6 +355,57 @@ def extract_media_or_ui_asset(
     return []
 
 
+def extract_sound_assets(
+    requested: list[str],
+    resources: AssetCollection,
+    scope: ExecutionScope,
+    context: ExecutionContext,
+    output_dir: Path,
+) -> list[str]:
+    """Scenario sounds live in shared SFX bundles, not individually named packs."""
+    import UnityPy
+
+    pending = {
+        Path(rel).stem.casefold(): rel for rel in requested
+        if rel.casefold().startswith("audio/sound/") and rel.casefold().endswith(".wav")
+    }
+    extracted: list[str] = []
+    for record in resources:
+        if not pending:
+            break
+        if record.asset_type is not AssetType.bundle:
+            continue
+        members = [name for name in record.member_paths if "audio-sfx_" in name.casefold()]
+        if not members:
+            continue
+        scope.downloader().verify_and_download(AssetCollection([record]), context, concurrency=4)
+        zip_path = context.workspace.raw_resource_path("bundle", record.path)
+        with zipfile.ZipFile(zip_path) as archive:
+            for member in members:
+                if not pending:
+                    break
+                env = UnityPy.load(archive.read(member, pwd=zip_password(zip_path.name)))
+                for obj in env.objects:
+                    if obj.type.name != "AudioClip":
+                        continue
+                    clip = obj.read()
+                    stem = str(getattr(clip, "m_Name", "")).casefold()
+                    if stem not in pending:
+                        continue
+                    samples = clip.samples
+                    wav = samples.get(f"{clip.m_Name}.wav")
+                    if wav is None and len(samples) == 1:
+                        wav = next(iter(samples.values()))
+                    if not wav or wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
+                        raise RuntimeError(f"AudioClip {clip.m_Name} did not decode to WAV ({member})")
+                    rel = pending.pop(stem)
+                    dest = output_dir / rel
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(wav)
+                    extracted.append(rel)
+    return extracted
+
+
 def main() -> int:
     require_container_environment()
     args = parse_args()
@@ -411,6 +462,10 @@ def main() -> int:
                 extracted_all.extend(found)
             else:
                 missing_all.append(rel_path)
+
+        sounds = extract_sound_assets(missing_all, resources, scope, cat_context, output_dir)
+        extracted_all.extend(sounds)
+        missing_all = [rel for rel in missing_all if rel not in sounds]
 
     result = {
         "extracted": sorted(set(extracted_all)),

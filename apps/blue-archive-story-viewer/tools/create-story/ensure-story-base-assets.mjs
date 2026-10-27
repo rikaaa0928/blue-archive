@@ -455,6 +455,15 @@ function populateOfflineAssetCache(urlStrings, localFilePath) {
   }
 }
 
+export function containerExtractionError(code, stdout, stderr) {
+  const marker = "__STORY_ASSETS_JSON__:";
+  const line = stdout.split(/\r?\n/u).find(line => line.startsWith(marker));
+  let missing = [];
+  try { missing = JSON.parse(line?.slice(marker.length) || "{}").missing || []; } catch {}
+  const details = missing.length ? `\n未能提取 ${missing.length} 项资源：\n${missing.join("\n")}` : "";
+  return new Error(`Container asset extraction failed (exit ${code}):${details}\n${[stderr, stdout].filter(Boolean).join("\n")}`);
+}
+
 async function runContainerAssetExtractor(specs, logger = console) {
   if (!specs.length) return;
   const schemaPath = scenarioSchemaPath();
@@ -502,9 +511,7 @@ async function runContainerAssetExtractor(specs, logger = console) {
     child.on("close", code => {
       if (code !== 0) {
         reject(
-          new Error(
-            `Container asset extraction failed (exit ${code}):\n${stderrBuf || stdoutBuf}`,
-          ),
+          containerExtractionError(code, stdoutBuf, stderrBuf),
         );
       } else {
         resolve();
