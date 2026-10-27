@@ -2,6 +2,12 @@
   <div class="app-container">
     <div class="top-bar">
       <h2>Story TTS Editor</h2>
+      <label>TTS 服务<select v-model="ttsProvider"><option value="zerotts">ZeroTTS</option><option value="gufo">GUFO</option></select></label>
+      <div v-if="ttsProvider === 'gufo'">
+        <label>GUFO API <input v-model.trim="gufoUrl" /></label>
+        <label>模型 <input v-model.trim="gufoModel" /></label>
+        <label>预设音色（留空使用本地角色参考音）<input v-model.trim="gufoVoice" /></label>
+      </div>
       <div class="settings" style="display: flex; flex-direction: column; gap: 8px;">
         <div>
           <label>
@@ -124,6 +130,10 @@ const activeStoryData = ref<any[] | null>(null);
 const loadingStory = ref(false);
 const saving = ref(false);
 
+const ttsProvider = ref(localStorage.getItem('editor-tts-provider') || 'zerotts');
+const gufoUrl = ref(localStorage.getItem('editor-gufo-url') || 'http://192.168.0.121:8080/v1');
+const gufoModel = ref(localStorage.getItem('editor-gufo-model') || 'fish-drama-3');
+const gufoVoice = ref(localStorage.getItem('editor-gufo-voice') || '');
 const ttsUrl = ref(localStorage.getItem('ttsUrl') || 'https://yiling.top/api/tts');
 const ttsKey = ref(localStorage.getItem('ttsKey') || '');
 const openAiTtsUrl = ref(localStorage.getItem('openAiTtsUrl') || 'https://tts.api.c.yiling.top/v1');
@@ -235,6 +245,10 @@ function extractCharacterName(item: any): string {
 }
 
 async function generateTts(item: any, index: number) {
+  localStorage.setItem('editor-tts-provider', ttsProvider.value);
+  localStorage.setItem('editor-gufo-url', gufoUrl.value);
+  localStorage.setItem('editor-gufo-model', gufoModel.value);
+  localStorage.setItem('editor-gufo-voice', gufoVoice.value);
   localStorage.setItem('ttsUrl', ttsUrl.value);
   localStorage.setItem('ttsKey', ttsKey.value);
   localStorage.setItem('openAiTtsUrl', openAiTtsUrl.value);
@@ -246,6 +260,7 @@ async function generateTts(item: any, index: number) {
 
   try {
     const res = await axios.post('/api/tts/generate', {
+      ttsProvider: ttsProvider.value, gufoUrl: gufoUrl.value, gufoModel: gufoModel.value, gufoVoice: gufoVoice.value,
       text: item.TextJpVoice,
       character: extractCharacterName(item),
       storyType: activeStory.value!.type,

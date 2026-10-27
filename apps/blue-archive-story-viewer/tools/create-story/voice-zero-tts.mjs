@@ -1,3 +1,4 @@
+import { requestGufoSpeech } from "./gufo-api-client.mjs";
 import { configuredPath, parseLocalJson, serializeLocalJson } from "./local-paths.mjs";
 import childProcess from "child_process";
 import crypto from "crypto";
@@ -98,7 +99,8 @@ Options:
   --speaker-map <file>      exceptional CharacterName-to-local-directory override
   --reference-selection <file>
                             manual speaker-to-clip basename selections from workbench
-  --model <model>           ZeroTTS model, default: ${defaultModel}
+  --tts-provider <name>     zerotts (default) or gufo
+  --model <model>           TTS model (GUFO default: fish-drama-3), default: ${defaultModel}
   --tts-base-url <url>      ZeroTTS base url, default: ${defaultTtsBaseUrl}
   --chunk-length <n>        ZeroTTS chunkLength, default: 300
   --temperature <n>         ZeroTTS temperature, default: 0.8
@@ -122,6 +124,7 @@ Options:
 Environment:
   ZERO_TTS_API_KEY / OZX_TTS_API_KEY / YILING_TTS_API_TOKEN
   ZERO_TTS_BASE_URL
+  STORY_TTS_PROVIDER / GUFO_API_URL / GUFO_API_KEY / GUFO_TTS_MODEL
   BA_CHARACTER_RESOURCE_ROOT
   BA_LOCAL_FILE_ROOT
 
@@ -132,7 +135,7 @@ Examples:
 `);
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const args = {
     source: "",
     type: "group",
@@ -147,8 +150,9 @@ function parseArgs(argv) {
     speakerMap: "",
     referenceSelection: "",
     stage: "prepare",
-    model: process.env.ZERO_TTS_MODEL || defaultModel,
-    ttsBaseUrl: process.env.ZERO_TTS_BASE_URL || defaultTtsBaseUrl,
+    provider: process.env.STORY_TTS_PROVIDER || "zerotts",
+    model: "",
+    ttsBaseUrl: "",
     chunkLength: 300,
     temperature: 0.8,
     pollInterval: 8,
@@ -201,6 +205,9 @@ function parseArgs(argv) {
         break;
       case "--stage":
         args.stage = readOptionValue(argv, ++index, arg);
+        break;
+      case "--tts-provider":
+        args.provider = readOptionValue(argv, ++index, arg);
         break;
       case "--model":
         args.model = readOptionValue(argv, ++index, arg);
@@ -284,6 +291,9 @@ function parseArgs(argv) {
   if (positional.length > 1) {
     throw new Error(`Unexpected positional arguments: ${positional.slice(1).join(" ")}`);
   }
+  if (!["zerotts", "gufo"].includes(args.provider)) throw new Error("--tts-provider must be zerotts or gufo");
+  args.model ||= args.provider === "gufo" ? process.env.GUFO_TTS_MODEL || "fish-drama-3" : process.env.ZERO_TTS_MODEL || defaultModel;
+  args.ttsBaseUrl ||= args.provider === "gufo" ? process.env.GUFO_API_URL || "http://192.168.0.121:8080/v1" : process.env.ZERO_TTS_BASE_URL || defaultTtsBaseUrl;
   return args;
 }
 
@@ -738,6 +748,7 @@ function buildManifestBase(args, storyPath, storyId, voiceLines) {
     localFileRoot: path.resolve(args.localFileRoot),
     ttsBaseUrl: args.ttsBaseUrl.replace(/\/+$/, ""),
     model: args.model,
+    provider: args.provider || "zerotts",
     createdAt: new Date().toISOString(),
     voiceLineCount: voiceLines.length,
   };
@@ -1158,6 +1169,11 @@ async function apiRequest(args, endpoint, options = {}) {
 }
 
 export async function uploadReference(args, reference) {
+  if (args.provider === "gufo") {
+    if (!reference.presetReference && (!reference.audioPath || !fs.existsSync(reference.audioPath))) throw new Error(`Missing GUFO reference audio for ${reference.speaker}`);
+    if (!reference.presetReference && (!/^[a-f0-9]{64}$/u.test(reference.audioFingerprint || "") || !String(reference.referenceText || "").trim())) throw new Error(`Missing GUFO reference fingerprint or transcript for ${reference.speaker}`);
+    return { ...reference, provider: "gufo", referenceId: `gufo:${reference.presetReference ? process.env.GUFO_NPC_VOICE || "default" : reference.audioFingerprint}`, voiceStatus: "READY" };
+  }
   return withCharacterVoiceLock(args, reference.characterName, () => uploadCurrentReference(args, reference));
 }
 
@@ -1229,10 +1245,12 @@ async function uploadCurrentReference(args, reference) {
 }
 
 export async function createTask(args, line, reference, task) {
+  if (args.provider === "gufo") return createGufoTask(args, line, reference, task);
   reference = requireCharacterVoice(args, reference);
   const generatedTextHash = textHash(line.text);
   if (
     task?.taskId &&
+    (task.provider || "zerotts") === "zerotts" &&
     !args.force &&
     taskGeneratedText(task) === line.text &&
     task.speaker === line.speaker &&
@@ -1280,6 +1298,7 @@ export async function createTask(args, line, reference, task) {
     generatedTextHash,
     referenceId: reference.referenceId,
     taskId: data.taskId,
+    provider: "zerotts",
     status: data.status,
     audioPath: "",
     downloadedTaskId: "",
@@ -1289,6 +1308,29 @@ export async function createTask(args, line, reference, task) {
     needsPublish: true,
     generatedAt: new Date().toISOString(),
     createdAt: new Date().toISOString(),
+  };
+}
+
+function createGufoTask(args, line, reference, task) {
+  const synthesis = {
+    baseUrl: args.ttsBaseUrl, model: args.model, temperature: args.temperature,
+    voice: reference.presetReference ? process.env.GUFO_NPC_VOICE || "default" : "voice-clone",
+    referenceAudioPath: reference.presetReference ? undefined : reference.audioPath,
+    referenceText: reference.presetReference ? undefined : reference.referenceText,
+  };
+  const generationFingerprint = textHash(JSON.stringify({ ...synthesis, referenceAudioPath: undefined, reference: reference.audioFingerprint, text: line.text, speaker: line.speaker }));
+  if (!args.force && task?.provider === "gufo" && task.generationFingerprint === generationFingerprint && task.taskId) {
+    task.synthesis = synthesis;
+    return task;
+  }
+  return {
+    kind: line.kind, index: line.index, speaker: line.speaker, sourceSpeaker: line.sourceSpeaker,
+    resolvedSpeaker: line.resolvedSpeaker, characterName: line.characterName,
+    provider: "gufo", taskId: `gufo-${crypto.randomUUID()}`, status: "PENDING",
+    text: line.text, generatedText: line.text, generatedTextHash: textHash(line.text),
+    referenceId: reference.referenceId, synthesis, generationFingerprint,
+    audioPath: "", downloadedTaskId: "", needsPublish: true,
+    generatedAt: new Date().toISOString(), createdAt: new Date().toISOString(),
   };
 }
 
@@ -1309,7 +1351,7 @@ async function createCollectiveTask(args, line, references, task) {
     text: line.text,
     members: line.members.map(member => ({
       speaker: member.speaker,
-      referenceId: requireCharacterVoice(args, references[member.speaker] || member).referenceId,
+      referenceId: (args.provider === "gufo" ? references[member.speaker] : requireCharacterVoice(args, references[member.speaker] || member)).referenceId,
     })),
   }));
 
@@ -1415,6 +1457,21 @@ export async function pollSingleTask({ args, task, storyId }) {
   ) {
     return { active: 0, failed: false };
   }
+  if (task.provider === "gufo") {
+    if (args.provider !== "gufo") throw new Error("Select --tts-provider gufo to resume GUFO tasks");
+    try {
+      await downloadTaskAudio({ args, task, storyId });
+      task.status = "COMPLETED";
+      task.errorMessage = null;
+      task.audioDuration = getAudioDuration(task.audioPath);
+      return { active: 0, failed: false };
+    } catch (error) {
+      task.status = "FAILED";
+      task.errorMessage = error.message;
+      throw error;
+    }
+  }
+  if (args.provider === "gufo") throw new Error("Existing ZeroTTS task requires --tts-provider zerotts; create GUFO tasks first");
   if (["FAILED", "CANCELLED"].includes(task.status)) {
     if (!task.retryCount || task.retryCount < 2) {
       console.log(
@@ -1527,8 +1584,9 @@ async function downloadTaskAudio({ args, task, storyId }) {
     args.force
   ) {
     fs.mkdirSync(path.dirname(audioPath), { recursive: true });
-    const response = await apiRequest(args, `/tasks/${task.taskId}/download`);
-    const bytes = Buffer.from(await response.arrayBuffer());
+    const bytes = task.provider === "gufo"
+      ? await requestGufoSpeech({ ...task.synthesis, text: taskGeneratedText(task), apiKey: process.env.GUFO_API_KEY || "" })
+      : Buffer.from(await (await apiRequest(args, `/tasks/${task.taskId}/download`)).arrayBuffer());
     const rawAudioPath = `${audioPath}.${task.taskId}.raw.mp3`;
     const temporaryAudioPath = `${audioPath}.${task.taskId}.part.mp3`;
     try {
@@ -1540,7 +1598,9 @@ async function downloadTaskAudio({ args, task, storyId }) {
         task.audioEffectSeed = effect.seed;
         task.audioEffectParameters = effect.parameters;
       } else {
-        fs.renameSync(rawAudioPath, temporaryAudioPath);
+        if (task.provider === "gufo") {
+          childProcess.execFileSync("ffmpeg", ["-v", "error", "-y", "-i", rawAudioPath, "-c:a", "libmp3lame", temporaryAudioPath]);
+        } else fs.renameSync(rawAudioPath, temporaryAudioPath);
         delete task.audioEffectVersion;
         delete task.audioEffectSeed;
         delete task.audioEffectParameters;
@@ -1808,7 +1868,7 @@ async function main() {
   } else {
     voiceLines = args.changedOnly
       ? allVoiceLines.filter(line =>
-        isChangedSincePublish(
+        (loadedManifest.tasks?.[String(line.index)]?.provider || "zerotts") !== args.provider || isChangedSincePublish(
           line,
           loadedManifest.tasks?.[String(line.index)],
           story.content[line.index],

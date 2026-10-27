@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { gufoSpeechUrl, requestGufoSpeech } from './gufo-api-client.mjs';
+import { parseArgs, uploadReference, createTask } from './voice-zero-tts.mjs';
+
+const wav = Buffer.alloc(46); wav.write('RIFF'); wav.writeUInt32LE(38, 4); wav.write('WAVE', 8);
+test('GUFO URL supports root and /v1 addresses without duplicate version prefixes', () => {
+  assert.equal(gufoSpeechUrl('http://example.test:8080'), 'http://example.test:8080/v1/audio/speech');
+  assert.equal(gufoSpeechUrl('http://example.test/v1/'), 'http://example.test/v1/audio/speech');
+  assert.equal(parseArgs(['1', '--tts-provider', 'gufo']).model, 'fish-drama-3');
+  assert.equal(parseArgs(['1']).provider, process.env.STORY_TTS_PROVIDER || 'zerotts');
+  assert.throws(() => parseArgs(['1','--tts-provider','invalid']), /tts-provider/);
+});
+test('GUFO clone requests use base64 reference WAV, bearer auth and a binary WAV response', async () => {
+  let seen;
+  const bytes = await requestGufoSpeech({ baseUrl: 'http://gufo.test/v1', apiKey: 'test-key', model: 'fish-drama-3', text: '[happy]先生！', referenceAudioPath: '/test/reference.mp3', referenceText: '先生。', encodeReference: () => 'wav-base64', fetchImpl: async (url, init) => {
+    seen = { url, init, body: JSON.parse(init.body) };
+    return new Response(wav, { headers: { 'Content-Type': 'audio/wav' } });
+  } });
+  assert.deepEqual(bytes, wav);
+  assert.equal(seen.init.headers.Authorization, 'Bearer test-key');
+  assert.equal(seen.body.reference_audio, 'wav-base64');
+  assert.equal(seen.body.reference_text, '先生。');
+  assert.equal(seen.body.voice, 'voice-clone');
+  assert.equal(seen.body.response_format, 'wav');
+  assert.equal(seen.body.input, '[happy]先生！');
+});
+test('rejects GUFO HTTP failures and malformed audio instead of saving it as speech', async () => {
+  const options = { baseUrl: 'http://gufo.test', model: 'fish-drama-3', text: 'test' };
+  await assert.rejects(requestGufoSpeech({ ...options, fetchImpl: async () => new Response('busy', { status: 503 }) }), /GUFO HTTP 503/);
+  await assert.rejects(requestGufoSpeech({ ...options, fetchImpl: async () => new Response('{}') }), /invalid WAV/);
+});
+test('GUFO tasks are isolated from ZeroTTS IDs and reuse only matching synthesis settings', async () => {
+  const args = { provider: 'gufo', model: 'fish-drama-3', ttsBaseUrl: 'http://gufo.test/v1', temperature: 0.8 };
+  const ref = await uploadReference(args, { speaker: '__anonymous_npc__', characterName: 'NPC', presetReference: true, referenceId: 'zero-voice' });
+  assert.match(ref.referenceId, /^gufo:/);
+  const line = { kind: 'anonymous', index: 1, text: 'test', speaker: '__anonymous_npc__' };
+  const task = await createTask(args, line, ref, { provider: 'zerotts', taskId: 'zero-task' });
+  assert.equal(task.provider, 'gufo');
+  assert.match(task.taskId, /^gufo-/);
+  assert.equal(task.status, 'PENDING');
+  assert.equal(await createTask(args, line, ref, task), task);
+  assert.notEqual((await createTask({ ...args, model: 'other-model' }, line, ref, task)).taskId, task.taskId);
+});
+
+test('GUFO polling performs reference WAV conversion, synthesis, MP3 conversion and local result reuse', async t => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
+  const { pollSingleTask } = await import('./voice-zero-tts.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-gufo-workflow-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const referencePath = path.join(root, 'reference.wav');
+  execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','sine=frequency=440:duration=0.25','-ac','1','-ar','44100',referencePath]);
+  const bytes = fs.readFileSync(referencePath);
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async (url, init) => {
+    requests++;
+    const body = JSON.parse(init.body);
+    assert.match(url, /\/v1\/audio\/speech$/);
+    const reference = Buffer.from(body.reference_audio, 'base64');
+    assert.equal(reference.toString('ascii',0,4),'RIFF');
+    assert.equal(body.reference_text,'テストです。');
+    return new Response(bytes, { headers: { 'Content-Type':'audio/wav' } });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const args = { provider:'gufo', model:'fish-drama-3', ttsBaseUrl:'http://gufo.test/v1', temperature:0.8, type:'main', localFileRoot:root };
+  const reference = await uploadReference(args, { speaker:'test', characterName:'test', audioPath:referencePath, audioFingerprint:'a'.repeat(64), referenceText:'テストです。' });
+  const task = await createTask(args, { index:0,speaker:'test',text:'こんにちは。',kind:'single' }, reference);
+  assert.deepEqual(await pollSingleTask({args,task,storyId:'test'}), {active:0,failed:false});
+  assert.equal(task.status,'COMPLETED');
+  assert.equal(task.needsPublish,true);
+  assert.ok(task.audioDuration > 0);
+  const info = JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',task.audioPath],{encoding:'utf8'}));
+  assert.equal(info.streams[0].codec_name,'mp3');
+  await pollSingleTask({args,task,storyId:'test'});
+  assert.equal(requests,1);
+});

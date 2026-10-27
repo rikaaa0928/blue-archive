@@ -1,3 +1,4 @@
+import { createResponsesClient, generateStructuredResponse, responseText as extractResponseText, SchemaType } from "./responses-client.mjs";
 import { parseLocalJson, serializeLocalJson } from "./local-paths.mjs";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -467,12 +468,6 @@ function makeResponseSchema(Type) {
   };
 }
 
-function extractResponseText(response) {
-  if (typeof response?.text === "string") return response.text;
-  const parts = response?.candidates?.[0]?.content?.parts ?? [];
-  return parts.map(part => part.text ?? "").join("");
-}
-
 function parseJsonResponse(text) {
   return JSON.parse(
     String(text ?? "")
@@ -597,14 +592,6 @@ export function validateProofreadBatch(parsed, batch) {
   return parsed.items;
 }
 
-async function loadGoogleGenAI() {
-  try {
-    return await import("@google/genai");
-  } catch (error) {
-    throw new Error(`Cannot load @google/genai: ${error.message}`);
-  }
-}
-
 function digestPrompt(
   location,
   model,
@@ -615,7 +602,7 @@ function digestPrompt(
   return crypto
     .createHash("sha256")
     .update(
-      `${promptVersion}\nvertex\n${location}\n${model}\n${thinkingLevel}\n` +
+      `${promptVersion}\nresponses\n${location}\n${model}\n${thinkingLevel}\n` +
       `${activeInstruction}\n${prompt}`,
     )
     .digest("hex");
@@ -642,7 +629,7 @@ function writeJsonAtomic(filePath, value) {
   }
 }
 
-async function generateVertexBatch(
+async function generateResponsesBatch(
   ai,
   Type,
   model,
@@ -656,15 +643,9 @@ async function generateVertexBatch(
     ? `${prompt}\n\nThe previous response failed validation:\n` +
       `${retryContext}\nReturn the complete corrected batch again.`
     : prompt;
-  const response = await ai.models.generateContent({
-    model,
-    contents,
-    config: {
-      systemInstruction: activeInstruction,
-      thinkingConfig: { thinkingLevel },
-      responseMimeType: "application/json",
-      responseSchema: makeResponseSchema(Type),
-    },
+  const response = await generateStructuredResponse(ai, {
+    model, prompt: contents, instructions: activeInstruction,
+    thinkingLevel, schema: makeResponseSchema(Type),
   });
   return validateProofreadBatch(
     parseJsonResponse(extractResponseText(response)),
@@ -729,27 +710,8 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
     logger,
     jpMappings,
   );
-  const project = resolveProject(options);
-  if (!options.ai && !project && batches.length > 0) {
-    throw new Error(
-      "Missing Vertex project id. Set GOOGLE_CLOUD_PROJECT or pass project.",
-    );
-  }
-
-  let ai = options.ai;
-  let Type = options.Type;
-  if (ai && !Type && batches.length > 0) {
-    throw new Error("Type is required when a custom AI client is supplied");
-  }
-  if (!ai && batches.length > 0) {
-    const sdk = await loadGoogleGenAI();
-    Type = sdk.Type;
-    ai = new sdk.GoogleGenAI({
-      vertexai: true,
-      project,
-      location: resolveLocation(options),
-    });
-  }
+  const ai = options.ai || (batches.length ? await createResponsesClient() : null);
+  const Type = SchemaType;
 
   const changes = [];
   let cacheHits = 0;
@@ -769,7 +731,7 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
       guidance: options.guidance,
     });
     const digest = digestPrompt(
-      resolveLocation(options),
+      process.env.CPA_API_URL || "custom-client",
       model,
       thinkingLevel,
       prompt,
@@ -778,7 +740,7 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
     const cachePath = path.join(
       cacheRoot,
       String(story.GroupId || "unknown"),
-      "vertex",
+      "responses",
       safePathPart(model),
       `${digest}.json`,
     );
@@ -798,7 +760,7 @@ async function proofreadStoryTextCnOnePassWithLlm(story, options = {}) {
       let lastError = "";
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-          items = await generateVertexBatch(
+          items = await generateResponsesBatch(
             ai,
             Type,
             model,
@@ -917,11 +879,11 @@ function printUsage() {
   node ./tools/create-story/proofread-text-cn-with-llm.mjs <story-json-or-directory> [options]
 
 Options:
-  --model <model>         Vertex Gemini model, default: ${defaultModel}
+  --model <model>         LLM model via CPA Responses, default: ${defaultModel}
   --thinking-level <level>
                           minimal, low, medium or high; default: ${defaultThinkingLevel.toLowerCase()}
-  --project <project>     Vertex project id, defaults to environment
-  --location <location>   Vertex location, default: us-central1
+  --project <project>     Legacy option (ignored)
+  --location <location>   Legacy option (ignored)
   --batch-size <n>        target rows per call, default: ${defaultBatchSize}
   --context-radius <n>    neighboring rows in full detail, default: ${defaultContextRadius}
   --passes <n>            independent proofreading passes, default: ${defaultPasses}

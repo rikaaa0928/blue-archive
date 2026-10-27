@@ -74,7 +74,7 @@
         </p>
 
         <div class="production-toolbar">
-          <label>简中校对模型<input v-model.trim="cnModel" placeholder="gemini-3.1-pro-preview" /></label>
+          <label>简中校对模型<input v-model.trim="cnModel" placeholder="gemini-4-argon" /></label>
           <label class="wide">整体重做指导意见<textarea v-model="cnGuidance" rows="2" placeholder="不满意时补充方向，再重新生成全部字幕" /></label>
           <button class="primary" :disabled="busy" @click="generateCn">
             {{ production.cn.generationCount ? '按指导整体重新生成' : (production.base.sourceMode === 'jp' ? '运行日译简翻译 + LLM 校对' : '运行两轮 LLM 校对') }}
@@ -274,8 +274,13 @@
 
         <section class="stage-card">
           <div class="stage-heading"><div><p class="eyebrow">TTS & R2</p><h2>生成、试听与上传</h2></div></div>
-          <p class="stage-description">保存参考音选择后，点击下方按钮重新上传该角色的参考音并增量生成相关语音。ZeroTTS 不支持覆盖音频，工作台会删除同名旧参考音后创建新参考音；未改角色的语音继续复用。</p>
-          <button class="primary" :disabled="!voicePrerequisitesReady || busy" @click="run('production-tts')">增量生成并上传语音</button>
+          <p class="stage-description">保存参考音选择后，点击下方按钮重新上传该角色的参考音并增量生成相关语音。ZeroTTS 会更新远端参考音；GUFO 直接使用已选择的参考音克隆，匿名 NPC 使用服务默认音色。未改角色的语音继续复用。</p>
+          <label>TTS 服务<select v-model="ttsProvider"><option value="zerotts">ZeroTTS</option><option value="gufo">GUFO</option></select></label>
+          <template v-if="ttsProvider === 'gufo'">
+            <label>GUFO API 地址<input v-model.trim="gufoUrl" placeholder="http://192.168.0.121:8080/v1" /></label>
+            <label>GUFO 模型<input v-model.trim="gufoModel" placeholder="fish-drama-3" /></label>
+          </template>
+          <button class="primary" :disabled="!voicePrerequisitesReady || busy" @click="run('production-tts', ttsOptions())">增量生成并上传语音</button>
           <span v-if="production.voice.tts.exists" :class="['badge', production.voice.tts.current ? 'completed' : 'ready']">{{ production.voice.tts.completed }}/{{ production.voice.tts.total }} 条完成{{ production.voice.tts.current ? '' : ' · 上游已改动' }}</span>
           <div v-if="ttsLines.length" class="tts-audio-list production-audio-list">
             <article v-for="line in ttsLines" :key="line.index" :class="{ skipped: line.skipped, failed: line.status === 'FAILED' }">
@@ -374,7 +379,16 @@ const emit = defineEmits(["run", "error", "navigate", "changed", "open-cover-stu
 const exists = ref(false); const production = ref(null); const loaded = ref(false); const loading = ref(false);
 const sourceCheck = ref<any>(null); const selectedSourceMode = ref("auto");
 const legacyModel = localStorage.getItem("story-workbench-llm-model") || "gemini-3.7-flash";
-const cnModel = ref(localStorage.getItem("story-workbench-cn-llm-model") || "gemini-3.1-pro-preview");
+const ttsProvider = ref(localStorage.getItem("story-workbench-tts-provider") === "gufo" ? "gufo" : "zerotts");
+const gufoUrl = ref(localStorage.getItem("story-workbench-gufo-url") || "http://192.168.0.121:8080/v1");
+const gufoModel = ref(localStorage.getItem("story-workbench-gufo-model") || "fish-drama-3");
+function ttsOptions() {
+  localStorage.setItem("story-workbench-tts-provider", ttsProvider.value);
+  localStorage.setItem("story-workbench-gufo-url", gufoUrl.value);
+  localStorage.setItem("story-workbench-gufo-model", gufoModel.value);
+  return { ttsProvider: ttsProvider.value, gufoUrl: gufoUrl.value, gufoModel: gufoModel.value };
+}
+const cnModel = ref((localStorage.getItem("story-workbench-cn-llm-model") === "gemini-3.1-pro-preview" ? "gemini-4-argon" : localStorage.getItem("story-workbench-cn-llm-model")) || "gemini-4-argon");
 const scriptModel = ref(localStorage.getItem("story-workbench-voice-script-llm-model") || legacyModel);
 const cnGuidance = ref(""); const scriptGuidance = ref(""); const query = ref("");
 const cnDraft = ref({}); const scriptDraft = ref({}); const speakerDraft = ref({});
@@ -419,7 +433,7 @@ function run(action, params = {}) { emit("run", action, params); }
 function rescanSpeakers() { if (!window.confirm("重新扫描会覆盖当前人工说话人判断；不会自动重跑参考音或 TTS。确认继续？")) return; run("production-speaker-scan"); }
 function persistModel(target, storageKey, defaultModel = "gemini-3.7-flash") { if (!target.value) target.value = defaultModel; localStorage.setItem(storageKey, target.value); return target.value; }
 async function mutate(suffix, method, body) { try { await api(suffix, { method, body: JSON.stringify(body) }); await load(); emit("changed"); } catch (cause) { emit("error", cause); } }
-function generateCn() { const model = persistModel(cnModel, "story-workbench-cn-llm-model", "gemini-3.1-pro-preview"); run("production-cn-generate", { model, guidance: cnGuidance.value, refreshCache: Boolean(production.value.cn.generationCount) }); }
+function generateCn() { const model = persistModel(cnModel, "story-workbench-cn-llm-model", "gemini-4-argon"); run("production-cn-generate", { model, guidance: cnGuidance.value, refreshCache: Boolean(production.value.cn.generationCount) }); }
 function generateScript() { const model = persistModel(scriptModel, "story-workbench-voice-script-llm-model"); run("production-voice-script-generate", { model, guidance: scriptGuidance.value }); }
 function approveCn() { mutate("/cn/approve", "POST", { runId: selectedCnRunId.value }); } function approveScript() { mutate("/voice-script/approve", "POST", { runId: selectedScriptRunId.value }); }
 function revokeCnApproval() { const count = Number(production.value?.cn.editCount || 0); if (!window.confirm(`撤销当前简中方案确认，并永久清除 ${count} 条人工微调记录？LLM 生成方案不会删除。`)) return; mutate("/cn/revoke-approval", "POST", {}); }

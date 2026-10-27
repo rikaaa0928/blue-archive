@@ -54,7 +54,7 @@ pnpm -C apps/blue-archive-story-viewer story-workbench
 活动和主线都可以批量选择
 全部或部分片段；默认“一键完成”会采用生成结果和默认 NPC，保留已选分支，仅为空缺页面补
 第一个选项，并录制到完整性验收，
-也可只推进到人工审核后再继续。简中默认使用 `gemini-3.1-pro-preview`，语音情感标注默认使用
+也可只推进到人工审核后再继续。简中默认使用 `gemini-4-argon`，语音情感标注默认使用
 `gemini-3.7-flash`。若 `public/story` 已有同一剧情，工作台会先验证原始结构，再继承已完成的
 字幕、配音稿和语音。
 

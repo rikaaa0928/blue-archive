@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { GoogleGenAI, Type } from "@google/genai";
+import { createResponsesClient, generateStructuredResponse, responseText, imageInput, SchemaType as Type } from "./responses-client.mjs";
 
 import { resolveStoryCharacterRoster } from "./ba-character-catalog.mjs";
 import { resolveCharacterImageReferences } from "./character-image-resources.mjs";
@@ -371,11 +371,6 @@ export function makeCoverPlanningPrompt({ storyId, story, outline, roster, guida
   }, null, 2);
 }
 
-function responseText(response) {
-  if (typeof response?.text === "string") return response.text;
-  return (response?.candidates?.[0]?.content?.parts ?? []).map(part => part.text ?? "").join("");
-}
-
 function parseJsonResponse(response) {
   return JSON.parse(responseText(response).trim().replace(/^```(?:json)?\s*/iu, "").replace(/\s*```$/u, ""));
 }
@@ -440,7 +435,7 @@ export function makeImagePrompt(plan, references, qaFeedback = []) {
 function extractGeneratedImage(response) {
   const parts = response?.candidates?.flatMap(candidate => candidate?.content?.parts ?? []) ?? [];
   const part = parts.find(candidate => candidate?.inlineData?.data && candidate?.inlineData?.mimeType?.startsWith("image/"));
-  if (!part) throw new Error(`Image model returned no image. Response text: ${responseText(response).slice(0, 500)}`);
+  if (!part) throw new Error(`Image model returned no image. Response text: ${String(response?.text || "").slice(0, 500)}`);
   return { buffer: Buffer.from(part.inlineData.data, "base64"), mimeType: part.inlineData.mimeType };
 }
 
@@ -545,12 +540,15 @@ function validateQa(qa, minQaScore) {
 }
 
 async function generateStructured(ai, { model, prompt, schema, temperature = 0.5 }) {
-  const response = await ai.models.generateContent({
-    model,
-    contents: prompt,
-    config: { responseMimeType: "application/json", responseSchema: schema, temperature },
-  });
+  const response = await generateStructuredResponse(ai, { model, prompt, schema, temperature });
   return parseJsonResponse(response);
+}
+
+async function createImageClient(options) {
+  const { GoogleGenAI } = await import("@google/genai");
+  const project = options.project || process.env.GOOGLE_CLOUD_PROJECT;
+  if (!project) throw new Error("GOOGLE_CLOUD_PROJECT or --project is required for cover image generation");
+  return new GoogleGenAI({ vertexai: true, project, location: options.location || process.env.GOOGLE_CLOUD_LOCATION || DEFAULTS.location });
 }
 
 async function createImage(ai, { model, prompt, references, resolution }) {
@@ -571,17 +569,13 @@ async function createImage(ai, { model, prompt, references, resolution }) {
 }
 
 async function reviewImage(ai, { model, image, references, plan, dimensions, minQaScore }) {
-  const response = await ai.models.generateContent({
-    model,
-    contents: [{
-      role: "user",
-      parts: [
-        { text: qaPrompt(plan, references, dimensions) },
-        { inlineData: { mimeType: image.mimeType, data: image.buffer.toString("base64") } },
-        ...references.map(item => inlineImage(item.path)),
-      ],
-    }],
-    config: { responseMimeType: "application/json", responseSchema: qaSchema(), temperature: 0.2 },
+  const response = await generateStructuredResponse(ai, {
+    model, prompt: qaPrompt(plan, references, dimensions),
+    images: [imageInput(image.mimeType, image.buffer.toString("base64")), ...references.map(item => {
+      const part = inlineImage(item.path).inlineData;
+      return imageInput(part.mimeType, part.data);
+    })],
+    schema: qaSchema(), temperature: 0.2,
   });
   return validateQa(parseJsonResponse(response), minQaScore);
 }
@@ -613,10 +607,8 @@ export async function generateStoryCover(options, dependencies = {}) {
     throw new Error(`No character setting sheet is ready under ${characterRoot}; pass --speaker-config or --character`);
   }
 
-  const project = options.project || process.env.GOOGLE_CLOUD_PROJECT;
-  const location = options.location || process.env.GOOGLE_CLOUD_LOCATION || DEFAULTS.location;
-  if (!project && !dependencies.ai) throw new Error("GOOGLE_CLOUD_PROJECT or --project is required");
-  const ai = dependencies.ai || new GoogleGenAI({ vertexai: true, project, location });
+  const ai = dependencies.ai || await createResponsesClient();
+  let imageAi = dependencies.imageAi;
   const runId = timestampId(dependencies.now?.() || new Date());
   const runRoot = path.resolve(options.runRoot || path.join(defaultCoverRoot, ".runs"));
   const runDirectory = path.join(runRoot, storyId, runId);
@@ -670,7 +662,7 @@ export async function generateStoryCover(options, dependencies = {}) {
     fs.writeFileSync(path.join(runDirectory, `attempt-${String(attemptNumber).padStart(2, "0")}-prompt.txt`), prompt);
     let image;
     try {
-      image = await createImage(ai, { model: options.imageModel, prompt, references, resolution: attemptResolution });
+      image = await createImage(imageAi ||= await createImageClient(options), { model: options.imageModel, prompt, references, resolution: attemptResolution });
     } catch (error) {
       lastGenerationError = error;
       manifest.attempts.push({

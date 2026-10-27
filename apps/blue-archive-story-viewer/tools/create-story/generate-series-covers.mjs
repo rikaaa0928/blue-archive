@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { GoogleGenAI, Type } from "@google/genai";
+import { createResponsesClient, generateStructuredResponse, responseText, SchemaType as Type } from "./responses-client.mjs";
 
 import { generateStoryCover } from "./generate-story-cover.mjs";
 
@@ -114,11 +114,6 @@ function timestampId(date = new Date()) {
   return date.toISOString().replace(/[-:]/gu, "").replace(/\.\d{3}Z$/u, "Z");
 }
 
-function responseText(response) {
-  if (typeof response?.text === "string") return response.text;
-  return (response?.candidates?.[0]?.content?.parts ?? []).map(part => part.text ?? "").join("");
-}
-
 function parseJsonResponse(response) {
   return JSON.parse(responseText(response).trim().replace(/^```(?:json)?\s*/iu, "").replace(/\s*```$/u, ""));
 }
@@ -206,10 +201,10 @@ function planningPrompt(input, chapterPayloads, guidance, repair = "") {
 async function planSeries(ai, input, chapterPayloads, options) {
   let repair = "";
   for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const response = await ai.models.generateContent({
+    const response = await generateStructuredResponse(ai, {
       model: options.analysisModel,
-      contents: planningPrompt(input, chapterPayloads, options.guidance, repair),
-      config: { responseMimeType: "application/json", responseSchema: seriesPlanSchema(), temperature: 0.7 },
+      prompt: planningPrompt(input, chapterPayloads, options.guidance, repair),
+      schema: seriesPlanSchema(), temperature: 0.7,
     });
     try {
       return validateSeriesCoverPlan(parseJsonResponse(response), input.chapters);
@@ -226,10 +221,9 @@ export async function generateSeriesCovers(input, options, dependencies = {}) {
   if (!input?.series?.id || !Array.isArray(input?.chapters) || !input.chapters.length) {
     throw new Error("Series input must contain series.id and chapters[]");
   }
+  const ai = dependencies.ai || await createResponsesClient();
   const project = options.project || process.env.GOOGLE_CLOUD_PROJECT;
   const location = options.location || process.env.GOOGLE_CLOUD_LOCATION || defaults.location;
-  if (!project && !dependencies.ai) throw new Error("GOOGLE_CLOUD_PROJECT or --project is required");
-  const ai = dependencies.ai || new GoogleGenAI({ vertexai: true, project, location });
   const chapterPayloads = input.chapters.map(chapter => {
     const storyPath = path.resolve(chapter.storyPath);
     if (!fs.existsSync(storyPath)) throw new Error(`Story JSON is missing for ${chapter.storyId}: ${storyPath}`);
@@ -265,7 +259,7 @@ export async function generateSeriesCovers(input, options, dependencies = {}) {
     dependencies.onProgress?.(progress, result);
     console.log(`[${chapter.order}] ${chapter.storyId}: ${assignment.coverDirection} — ${assignment.chapterHook}`);
     try {
-      const cover = await generateStoryCover({
+      const cover = await (dependencies.generateStoryCover || generateStoryCover)({
         storyPath: chapter.storyPath,
         storyId: String(chapter.storyId),
         speakerConfig: chapter.speakerConfig || undefined,
@@ -284,7 +278,7 @@ export async function generateSeriesCovers(input, options, dependencies = {}) {
         force: false,
         project,
         location,
-      }, { ai });
+      }, { ai, imageAi: dependencies.imageAi });
       const item = {
         ...progress,
         status: "completed",

@@ -5,6 +5,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import crypto from 'crypto';
 import OpenAI from 'openai';
+import { requestGufoSpeech } from '../../create-story/gufo-api-client.mjs';
+import { parseLocalJson } from '../../create-story/local-paths.mjs';
+import { execFileSync } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const editorRoot = path.resolve(__dirname, '..');
@@ -123,8 +126,40 @@ app.post('/api/story', (req, res) => {
 
 // A simplified trigger for TTS. In a real scenario you would call zero-tts logic here
 app.post('/api/tts/generate', async (req, res) => {
-  const { text, character, storyId, index, ttsUrl, ttsKey, openAiTtsUrl, openAiTtsKey } = req.body;
+  const { text, character, storyId, index, ttsUrl, ttsKey, openAiTtsUrl, openAiTtsKey, ttsProvider = "zerotts", gufoUrl, gufoModel, gufoVoice } = req.body;
   try {
+    if (!["zerotts", "gufo"].includes(ttsProvider)) throw new Error("Unsupported TTS provider");
+    let audioBuffer;
+    if (ttsProvider === "gufo") {
+      let reference;
+      if (!gufoVoice) {
+        const root = path.join(ttsDir, 'references');
+        for (const entry of fs.existsSync(root) ? fs.readdirSync(root, { withFileTypes: true }) : []) {
+          if (!entry.isDirectory()) continue;
+          const manifestPath = path.join(root, entry.name, 'reference-manifest.json');
+          if (!fs.existsSync(manifestPath)) continue;
+          const candidate = parseLocalJson(fs.readFileSync(manifestPath, 'utf8'));
+          if (candidate.speaker === character || candidate.characterName === character) {
+            reference = candidate;
+            break;
+          }
+        }
+        if (!reference) throw new Error('Prepare local character reference audio first, or specify a registered GUFO voice');
+      }
+      const wav = await requestGufoSpeech({
+        baseUrl: gufoUrl || process.env.GUFO_API_URL || 'http://192.168.0.121:8080/v1',
+        apiKey: process.env.GUFO_API_KEY || '', model: gufoModel || process.env.GUFO_TTS_MODEL || 'fish-drama-3',
+        text, voice: gufoVoice || 'voice-clone', referenceAudioPath: reference?.audioPath,
+        referenceText: reference?.referenceText,
+      });
+      const temporary = path.join(ttsTempDir, `${crypto.randomUUID()}.wav`);
+      const mp3 = `${temporary}.mp3`;
+      try {
+        fs.writeFileSync(temporary, wav);
+        execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', temporary, '-c:a', 'libmp3lame', mp3]);
+        audioBuffer = fs.readFileSync(mp3);
+      } finally { fs.rmSync(temporary, { force: true }); fs.rmSync(mp3, { force: true }); }
+    } else {
     if (!ttsUrl || !ttsKey || !openAiTtsUrl || !openAiTtsKey) {
       throw new Error("Both ZeroTTS credentials and OpenAI TTS credentials are required");
     }
@@ -178,7 +213,8 @@ app.post('/api/tts/generate', async (req, res) => {
       speed: 1.0
     });
 
-    const audioBuffer = await response.arrayBuffer();
+    audioBuffer = await response.arrayBuffer();
+    }
 
     const hash = crypto.createHash('md5').update(`${character}-${text}`).digest('hex');
     const safeStoryId = String(storyId).replace(/[^a-zA-Z0-9_-]/g, '_');

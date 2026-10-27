@@ -1,3 +1,4 @@
+import { createResponsesClient, generateStructuredResponse, responseText as extractResponseText, SchemaType as Type } from "./responses-client.mjs";
 import fs from "fs";
 import path from "path";
 import url from "url";
@@ -86,10 +87,10 @@ Options:
   --type <type>             story type when source is an id, default: group
   --directory-id <id>       directory id for favor/event/group/mini, default: source id prefix
   --output <file>           write to another file, default: overwrite source
-  --model <model>           Vertex Gemini model, default: ${defaultModel}
+  --model <model>           LLM model via CPA Responses, default: ${defaultModel}
   --guidance <text>         reviewer guidance for this full generation run
-  --project <project>       Vertex project id, defaults to env
-  --location <location>     Vertex location, defaults to env or us-central1
+  --project <project>       Legacy option (ignored)
+  --location <location>     Legacy option (ignored)
   --batch-size <n>          target text units per LLM call, default: ${defaultBatchSize}
   --context-radius <n>      neighboring text units around each batch, default: ${defaultContextRadius}
   --limit <n>               process at most n target lines, useful for testing
@@ -518,30 +519,6 @@ function makeResponseSchema(Type) {
   };
 }
 
-async function loadGoogleGenAI() {
-  try {
-    return await import("@google/genai");
-  } catch (error) {
-    throw new Error(
-      [
-        "Missing official Google Gen AI SDK package: @google/genai.",
-        "Install it before running this script, for example:",
-        "  cd apps/blue-archive-story-viewer",
-        "  pnpm add @google/genai",
-        `Original error: ${error.message}`,
-      ].join("\n")
-    );
-  }
-}
-
-function extractResponseText(response) {
-  if (typeof response?.text === "string") {
-    return response.text;
-  }
-  const parts = response?.candidates?.[0]?.content?.parts ?? [];
-  return parts.map(part => part.text ?? "").join("");
-}
-
 function parseJsonResponse(text) {
   const raw = String(text ?? "").trim();
   const unwrapped = raw
@@ -600,14 +577,9 @@ async function generateBatch(
     ? `${prompt}\n\nPrevious response validation error:\n${retryContext}\nRegenerate the full JSON batch.`
     : prompt;
 
-  const response = await ai.models.generateContent({
-    model: args.model,
-    contents,
-    config: {
-      systemInstruction,
-      responseMimeType: "application/json",
-      responseSchema,
-    },
+  const response = await generateStructuredResponse(ai, {
+    model: args.model, prompt: contents, instructions: systemInstruction,
+    schema: responseSchema,
   });
 
   const responseText = extractResponseText(response);
@@ -680,8 +652,8 @@ async function main() {
     storyPath,
     outputPath,
     model: args.model,
-    project: resolveProject(args) || "(missing)",
-    location: resolveLocation(args),
+    transport: "responses",
+    baseUrl: process.env.CPA_API_URL || "(missing)",
     totalTextUnits: textUnits.length,
     targetUnits: targets.length,
     batches: batches.length,
@@ -700,19 +672,7 @@ async function main() {
     return;
   }
 
-  const project = resolveProject(args);
-  if (!project) {
-    throw new Error(
-      "Missing Vertex project id. Set GOOGLE_CLOUD_PROJECT or pass --project."
-    );
-  }
-
-  const { GoogleGenAI, Type } = await loadGoogleGenAI();
-  const ai = new GoogleGenAI({
-    vertexai: true,
-    project,
-    location: resolveLocation(args),
-  });
+  const ai = await createResponsesClient();
 
   const outline = buildOutline(textUnits);
 

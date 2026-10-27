@@ -90,6 +90,7 @@
     "vue-eslint-parser": "^9.4.3",
     "vue-tsc": "^2.2.0",
     "workbox-window": "^7.3.0",
-    "ba-rig": "workspace:*"
+    "ba-rig": "workspace:*",
+    "openai": "7.45.0"
   }
 }

@@ -1,0 +1,59 @@
+# LLM 与 TTS 服务配置
+
+## LLM：CPA / OpenAI Responses SDK
+
+字幕翻译和校对、日语配音稿情感标注、封面策划、系列封面策划及图片视觉审核，
+统一使用官方 `openai` JavaScript SDK 的 `client.responses.create()`。
+
+在应用或仓库 `.env` 中设置：
+
+```dotenv
+CPA_API_URL=http://your-cpa-host:port/v1
+CPA_API_KEY=your-key
+```
+
+`CPA_API_URL` 可使用主机根地址（自动补 `/v1`）或含 `/v1` 的 API base URL；自定义路径保留原样。
+不再要求这些 LLM 调用配置 Google Cloud project、location 或 ADC。
+旧 `--project` / `--location` 参数仍可解析，但文本 LLM 不使用它们。
+简中工作台默认模型由 `gemini-3.1-pro-preview` 改为 `gemini-4-argon`；
+其他模型名及显式指定的自定义模型保持原样。
+校对响应缓存使用独立的 Responses 命名空间，并区分 CPA 地址。
+
+封面生图按原设置继续使用 Gemini 图像接口、模型与 Google Cloud 配置；
+它与使用 CPA 的策划和图片审核客户端分开。
+
+## TTS：ZeroTTS 或 GUFO
+
+默认仍为 ZeroTTS。单章、系列批处理和独立 TTS 编辑器中均可选择 GUFO。
+CLI 示例：
+
+```sh
+node tools/create-story/voice-zero-tts.mjs STORY.json \
+  --type main --story-id STORY_ID --tts-provider gufo \
+  --tts-base-url http://192.168.0.121:8080/v1 \
+  --model fish-drama-3 --stage all
+```
+
+可用服务端环境变量：
+
+```dotenv
+STORY_TTS_PROVIDER=zerotts
+GUFO_API_URL=http://192.168.0.121:8080/v1
+GUFO_TTS_MODEL=fish-drama-3
+GUFO_API_KEY=
+GUFO_NPC_VOICE=default
+```
+
+GUI 地址／模型优先于环境默认值。API Key 仅在服务器端设置，按 GUFO 文档
+使用 `Authorization: Bearer`，无鉴权的服务可留空。
+
+GUFO 使用 `POST /v1/audio/speech`，命名角色将已经选择的参考音转为单声道 WAV，
+以 `reference_audio` Base64 和 `reference_text` 内联克隆；不向 ZeroTTS 上传或删除音色。
+匿名 NPC 使用 GUFO 的默认／命名预设音色，可通过 `GUFO_NPC_VOICE` 指定。
+返回 WAV 验证后转为 MP3，继续复用现有 NPC 效果、多人混音、响度归一化和 R2 发布流程。
+独立编辑器允许指定 GUFO 命名音色；留空时按角色查找本地已经准备好的参考音。
+
+每条合成记录保存 provider、模型、服务地址和参考音指纹，避免跨后端复用任务。
+单句修订和断点恢复沿用 manifest 中的服务配置。
+选择后端不会自动重新生成已继承且未修改的存量语音。
+`--stage prepare` 和 `--dry-run` 不会调用 GUFO 合成；`all` / `poll` 会实际请求合成。

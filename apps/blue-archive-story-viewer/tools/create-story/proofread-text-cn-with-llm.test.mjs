@@ -161,13 +161,13 @@ test("runs two independent proofreading passes by default", async () => {
   const cacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cn-proofread-test-"));
   const seenPrompts = [];
   const ai = {
-    models: {
-      async generateContent(request) {
-        seenPrompts.push(request.contents);
-        const currentTextCn = JSON.parse(request.contents)
+    responses: {
+      async create(request) {
+        seenPrompts.push(request.input);
+        const currentTextCn = JSON.parse(request.input)
           .targetLines[0].currentTextCn;
         return {
-          text: JSON.stringify({
+          output_text: JSON.stringify({
             items: [{
               index: 0,
               TextCn: currentTextCn === "他来了。" ? "她来了。" : currentTextCn,
@@ -229,11 +229,11 @@ test("cleans legacy headers before proofreading and removes headers returned by 
     }],
   };
   const original = structuredClone(story.content[0]);
-  const ai = { models: { async generateContent(request) {
-    const prompt = JSON.parse(request.contents);
-    assert.doesNotMatch(request.contents, /1;(?:茜香|芹香);04;/u);
+  const ai = { responses: { async create(request) {
+    const prompt = JSON.parse(request.input);
+    assert.doesNotMatch(request.input, /1;(?:茜香|芹香);04;/u);
     assert.equal(prompt.targetLines[0].currentTextCn, "呜，呜呜……");
-    return { text: JSON.stringify({ items: [{
+    return { output_text: JSON.stringify({ items: [{
       index: 0, TextCn: "1;芹香;04;呜，呜呜……", issueTypes: [], rationale: "",
     }] }) };
   } } };
@@ -259,13 +259,13 @@ test("translates JP-only rows on pass 1 and proofreads them on pass 2", async ()
   const cacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), "jp-translate-test-"));
   const seenPrompts = [];
   const ai = {
-    models: {
-      async generateContent(request) {
-        seenPrompts.push(JSON.parse(request.contents));
-        const currentTextCn = JSON.parse(request.contents)
+    responses: {
+      async create(request) {
+        seenPrompts.push(JSON.parse(request.input));
+        const currentTextCn = JSON.parse(request.input)
           .targetLines[0].currentTextCn;
         return {
-          text: JSON.stringify({
+          output_text: JSON.stringify({
             items: [{
               index: 0,
               TextCn: !currentTextCn

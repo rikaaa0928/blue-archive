@@ -738,6 +738,23 @@ function ensureProductionCharacterResources(production) {
   return downloaded;
 }
 
+export function ttsProviderArguments(params = {}, manifest = {}) {
+  const provider = params.ttsProvider || manifest.provider || process.env.STORY_TTS_PROVIDER || "zerotts";
+  if (!["zerotts", "gufo"].includes(provider)) throw new Error("Unsupported TTS provider");
+  const args = ["--tts-provider", provider];
+  if (provider === "gufo") {
+    const gufoUrl = params.gufoUrl || (manifest.provider === "gufo" ? manifest.ttsBaseUrl : "");
+    const gufoModel = params.gufoModel || (manifest.provider === "gufo" ? manifest.model : "");
+    if (gufoUrl) {
+      const parsed = new URL(gufoUrl);
+      if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("GUFO URL must use HTTP or HTTPS");
+      args.push("--tts-base-url", String(gufoUrl));
+    }
+    if (gufoModel) args.push("--model", String(gufoModel));
+  }
+  return args;
+}
+
 function runProductionTts(workspace, stage, params = {}) {
   const paths = productionPaths(workspace.id);
   const { production, story, config } = prepareProductionVoiceInput(workspace, {
@@ -755,6 +772,7 @@ function runProductionTts(workspace, stage, params = {}) {
     "--manifest", paths.ttsManifest,
     "--collective-config", paths.ttsSpeakerConfig,
     "--reference-selection", paths.ttsReferenceSelections,
+    ...ttsProviderArguments(params, readJson(paths.ttsManifest, {})),
   ];
   if (workspace.identity.directoryId) args.push("--directory-id", workspace.identity.directoryId);
   if (production.voice.script.effectiveSkippedIndices.length) {
@@ -910,6 +928,7 @@ function tts(workspace, params, jobDirectory) {
     args.push("--indices", params.indices.join(","));
   }
   if (params.force) args.push("--force");
+  args.push(...ttsProviderArguments(params, readJson(manifestPath, {})));
   run(process.execPath, args);
   const archived = archiveTtsAudio(workspace, manifestPath);
   return { stage: "tts", ttsStage: stage, manifestPath, archived };

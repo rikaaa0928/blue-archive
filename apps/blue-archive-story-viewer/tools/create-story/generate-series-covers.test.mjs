@@ -33,3 +33,31 @@ test("rejects repetitive or incomplete series plans", () => {
   })) }, chapters), /at least|uses only|Adjacent/u);
   assert.throws(() => validateSeriesCoverPlan({ items: [] }, chapters), /Expected 4/u);
 });
+
+test('series planning uses Responses and forwards the text client separately from image generation', async t => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { generateSeriesCovers } = await import('./generate-series-covers.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-series-responses-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const storyPath = path.join(root,'1.json');
+  fs.writeFileSync(storyPath,JSON.stringify({content:[{TextJp:'テスト'}]}));
+  const ai = { responses: { async create(request) {
+    assert.equal(request.model,'gemini-3.7-flash');
+    assert.equal(request.text.format.type,'json_schema');
+    return {output_text:JSON.stringify({seriesArc:'test',rotationStrategy:'one',items:[{storyId:'1',coverDirection:'lyrical'}]})};
+  } } };
+  const result = await generateSeriesCovers({series:{id:'test-responses-series'},chapters:[{storyId:'1',order:1,storyPath}]}, {analysisModel:'gemini-3.7-flash'}, {
+    ai,
+    async generateStoryCover(options, clients) {
+      assert.equal(options.storyId,'1');
+      assert.equal(clients.ai,ai);
+      assert.equal(clients.imageAi,undefined);
+      return {output:'test.jpg',qaPassed:true,qaScore:90,runId:'test'};
+    },
+  });
+  t.after(() => fs.rmSync(result.runDirectory,{recursive:true,force:true}));
+  assert.equal(result.status,'completed');
+  assert.equal(result.items[0].status,'completed');
+});

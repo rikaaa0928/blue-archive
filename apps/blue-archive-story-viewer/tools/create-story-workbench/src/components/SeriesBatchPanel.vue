@@ -35,13 +35,19 @@
           <button class="ghost" :disabled="!selectedChapters.length || running" @click="startBatch('review')">一键推进到人工审核</button>
         </div>
         <label class="batch-model-config">简中字幕模型
-          <input v-model.trim="cnModel" placeholder="gemini-3.1-pro-preview" @change="rememberModels" />
+          <input v-model.trim="cnModel" placeholder="gemini-4-argon" @change="rememberModels" />
           <small>用于两轮简中字幕校对。</small>
         </label>
         <label class="batch-model-config">语音情感模型
           <input v-model.trim="voiceModel" placeholder="gemini-3.7-flash" @change="rememberModels" />
           <small>用于日语配音稿的情感标注。</small>
         </label>
+        <div class="batch-model-config"><label>TTS 服务<select v-model="ttsProvider"><option value="zerotts">ZeroTTS</option><option value="gufo">GUFO</option></select></label>
+          <template v-if="ttsProvider === 'gufo'">
+            <label>GUFO API 地址<input v-model.trim="gufoUrl" placeholder="http://192.168.0.121:8080/v1" /></label>
+            <label>GUFO 模型<input v-model.trim="gufoModel" placeholder="fish-drama-3" /></label>
+          </template>
+</div>
         <div class="series-chapters">
           <div
             v-for="chapter in series.chapters"
@@ -103,7 +109,16 @@ const error = ref("");
 const selectionMode = ref("first");
 const firstCount = ref(3);
 const customIds = ref(new Set());
-const cnModel = ref(localStorage.getItem("story-workbench-cn-llm-model") || "gemini-3.1-pro-preview");
+const ttsProvider = ref(localStorage.getItem("story-workbench-tts-provider") === "gufo" ? "gufo" : "zerotts");
+const gufoUrl = ref(localStorage.getItem("story-workbench-gufo-url") || "http://192.168.0.121:8080/v1");
+const gufoModel = ref(localStorage.getItem("story-workbench-gufo-model") || "fish-drama-3");
+function ttsOptions() {
+  localStorage.setItem("story-workbench-tts-provider", ttsProvider.value);
+  localStorage.setItem("story-workbench-gufo-url", gufoUrl.value);
+  localStorage.setItem("story-workbench-gufo-model", gufoModel.value);
+  return { ttsProvider: ttsProvider.value, gufoUrl: gufoUrl.value, gufoModel: gufoModel.value };
+}
+const cnModel = ref((localStorage.getItem("story-workbench-cn-llm-model") === "gemini-3.1-pro-preview" ? "gemini-4-argon" : localStorage.getItem("story-workbench-cn-llm-model")) || "gemini-4-argon");
 const voiceModel = ref(localStorage.getItem("story-workbench-voice-script-llm-model") ||
   localStorage.getItem("story-workbench-llm-model") || "gemini-3.7-flash");
 let pollTimer;
@@ -196,7 +211,7 @@ async function startBatch(mode) {
         seriesType: props.seriesType,
         mode,
         storyIds: selectedChapters.value.map(item => item.storyId),
-        params: { llm: { model: cnModel.value }, voiceDraft: { model: voiceModel.value } },
+        params: { llm: { model: cnModel.value }, voiceDraft: { model: voiceModel.value }, tts: ttsOptions() },
         confirmed: true,
       }),
     });
@@ -205,7 +220,7 @@ async function startBatch(mode) {
   } catch (cause) { error.value = cause.message; }
 }
 function rememberModels() {
-  if (!cnModel.value) cnModel.value = "gemini-3.1-pro-preview";
+  if (!cnModel.value) cnModel.value = "gemini-4-argon";
   if (!voiceModel.value) voiceModel.value = "gemini-3.7-flash";
   localStorage.setItem("story-workbench-cn-llm-model", cnModel.value);
   localStorage.setItem("story-workbench-voice-script-llm-model", voiceModel.value);

@@ -143,13 +143,14 @@ test("runs planning, image generation, and QA with an injected Gemini client", a
       issues: [], summary: "Ready for human review.",
     }) };
   } } };
+  ai.responses = { create: async request => { const r = await ai.models.generateContent(request); return { ...r, output_text: r.text }; } };
   const output = path.join(root, "cover.jpg");
   const result = await generateStoryCover({
     storyPath, speakerConfig, characterRoot, characters: [], output,
     runRoot: path.join(root, "runs"), analysisModel: "analysis-test", imageModel: "image-test",
     qaModel: "qa-test", resolution: "1K", maxAttempts: 2, minQaScore: 82,
     maxCharacters: 2, includeLobby: false, guidance: "", force: false,
-  }, { ai, now: () => new Date("2026-08-26T01:02:03Z") });
+  }, { ai, imageAi: ai, now: () => new Date("2026-08-26T01:02:03Z") });
   assert.equal(call, 3);
   assert.equal(result.qaPassed, true);
   assert.equal(result.qaScore, 90);
@@ -198,13 +199,14 @@ test("retries when the image model returns no image", async t => {
       issues: [], summary: "Ready.",
     }) };
   } } };
+  ai.responses = { create: async request => { const r = await ai.models.generateContent(request); return { ...r, output_text: r.text }; } };
   const output = path.join(root, "cover.jpg");
   const result = await generateStoryCover({
     storyPath, speakerConfig, characterRoot, characters: [], output,
     runRoot: path.join(root, "runs"), analysisModel: "analysis-test", imageModel: "image-test",
     qaModel: "qa-test", resolution: "1K", maxAttempts: 2, minQaScore: 82,
     maxCharacters: 2, includeLobby: false, guidance: "", force: false,
-  }, { ai, now: () => new Date("2026-09-01T01:02:03Z") });
+  }, { ai, imageAi: ai, now: () => new Date("2026-09-01T01:02:03Z") });
   assert.equal(call, 4);
   assert.equal(result.qaPassed, true);
   const manifest = JSON.parse(fs.readFileSync(result.manifestPath, "utf8"));
