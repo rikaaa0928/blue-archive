@@ -6,6 +6,7 @@ import { generateSeriesCovers } from "../../create-story/generate-series-covers.
 import { downloadCharacter } from "../../create-story/download-ba-character.mjs";
 import { resolveCharacterImageReferences } from "../../create-story/character-image-resources.mjs";
 import { createStoryToolsRoot, localFilesRoot, readJson, writeJsonAtomic } from "./lib/utils.mjs";
+import { writeCoverRunnerState } from "./lib/cover-batch-lifecycle.mjs";
 
 function updateBatch(batchPath, progress, result) {
   const batch = readJson(batchPath);
@@ -64,29 +65,36 @@ async function main() {
   const batchId = process.argv[2];
   if (!batchId) throw new Error("Usage: series-cover-runner.mjs <batch-id>");
   const directory = path.join(localFilesRoot, "create-story", "_cover-batches", batchId);
-  const batchPath = path.join(directory, "batch.json");
-  const input = readJson(path.join(directory, "input.json"));
-  const params = readJson(path.join(directory, "params.json"), {});
-  for (const chapter of input.chapters) {
-    try {
-      exportJapaneseStory(chapter, input.series, params, batchPath);
-    } catch (error) {
-      updateBatch(batchPath, { storyId: chapter.storyId, status: "failed", error: error.message });
-      throw error;
+  writeCoverRunnerState(directory, "running");
+  try {
+    const batchPath = path.join(directory, "batch.json");
+    const input = readJson(path.join(directory, "input.json"));
+    const params = readJson(path.join(directory, "params.json"), {});
+    for (const chapter of input.chapters) {
+      try {
+        exportJapaneseStory(chapter, input.series, params, batchPath);
+      } catch (error) {
+        updateBatch(batchPath, { storyId: chapter.storyId, status: "failed", error: error.message });
+        throw error;
+      }
     }
+    await prepareCharacterVersions(params);
+    const result = await generateSeriesCovers(input, {
+      ...params,
+      resultJson: path.join(directory, "result.json"),
+    }, {
+      onProgress(progress, currentResult) {
+        updateBatch(batchPath, progress, currentResult);
+      },
+    });
+    const batch = readJson(batchPath);
+    writeJsonAtomic(batchPath, { ...batch, plan: result.plan, resultPath: path.join(directory, "result.json") });
+    if (result.status === "failed") process.exitCode = 2;
+    writeCoverRunnerState(directory, result.status, { exitCode: result.status === "failed" ? 2 : 0 });
+  } catch (error) {
+    writeCoverRunnerState(directory, "failed", { exitCode: 1, error: error.message });
+    throw error;
   }
-  await prepareCharacterVersions(params);
-  const result = await generateSeriesCovers(input, {
-    ...params,
-    resultJson: path.join(directory, "result.json"),
-  }, {
-    onProgress(progress, currentResult) {
-      updateBatch(batchPath, progress, currentResult);
-    },
-  });
-  const batch = readJson(batchPath);
-  writeJsonAtomic(batchPath, { ...batch, plan: result.plan, resultPath: path.join(directory, "result.json") });
-  if (result.status === "failed") process.exitCode = 2;
 }
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {

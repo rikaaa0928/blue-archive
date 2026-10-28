@@ -71,6 +71,28 @@ test("uses the selected character version for cover references", async t => {
   assert.equal(roster[0].settingPath, path.join(root, "日富美(泳装)", "设定集.png"));
 });
 
+test("video-only chapters use selected series references without adding unrelated characters to dialogue chapters", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "cover-video-roster-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const name of ["爱莉", "和纱", "喜美", "夏"]) {
+    fs.mkdirSync(path.join(root, name));
+    fs.writeFileSync(path.join(root, name, "设定集.png"), "fixture");
+  }
+  const options = {
+    outline: buildStoryOutline({ content: [{ ScriptKr: "#video;11005", TextJp: "#video;11005" }] }),
+    characters: [], characterRoot: root,
+    characterVersions: { 爱莉: "爱莉", 和纱: "和纱", 喜美: "喜美", 夏: "夏" },
+  };
+  const roster = await collectCoverRoster(options);
+  assert.equal(roster.length, 4);
+  assert.ok(roster.every(item => item.referenceReady));
+  const ordinary = await collectCoverRoster({ ...options,
+    outline: [{ speakerKr: "아이리" }],
+    speakerConfig: { items: [{ resolution: { type: "character", characterName: "爱莉" } }] },
+  });
+  assert.deepEqual(ordinary.map(item => item.characterName), ["爱莉"]);
+});
+
 test("rejects hallucinated character references", () => {
   const roster = [{ id: "character-1", referenceReady: true }];
   const base = { coverDirection: "lyrical", imagePrompt: "A quiet beach", selectedCharacterIds: ["character-1"] };

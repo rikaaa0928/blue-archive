@@ -271,6 +271,13 @@ export async function collectCoverRoster({
   for (const characterName of characters) {
     addRosterEntry(byName, { characterName, stableKeys: [], appearances: 0 }, characterRoot);
   }
+  // Video-only chapters have no speaker rows. Use explicitly selected series
+  // characters as references, while leaving ordinary chapter rosters unchanged.
+  if (!byName.size && !outline.some(row => row.speakerKr)) {
+    for (const characterName of Object.keys(characterVersions)) {
+      addRosterEntry(byName, { characterName, stableKeys: [], appearances: 0 }, characterRoot);
+    }
+  }
   return [...byName.values()].map((entry, index) => {
     const resourceName = String(characterVersions[entry.characterName] || entry.characterName).trim();
     const references = resolveCharacterImageReferences(characterRoot, resourceName);
@@ -604,6 +611,7 @@ export async function generateStoryCover(options, dependencies = {}) {
     characterVersions: options.characterVersions || {},
   });
   if (!roster.some(item => item.referenceReady)) {
+    if (!roster.length) throw new Error("No cover characters identified in this chapter; select series characters or pass --character for a video-only chapter");
     throw new Error(`No character setting sheet is ready under ${characterRoot}; pass --speaker-config or --character`);
   }
 

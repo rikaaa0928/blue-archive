@@ -8,6 +8,7 @@ import { coverCharactersFromSpeakerConfigs } from "./cover-character-versions.mj
 import { resolveEventSeries, resolveMainSeries } from "./series.mjs";
 import { listWorkspaces } from "./workspaces.mjs";
 import { appRoot, localFilesRoot, nowIso, readJson, safeSegment, writeJsonAtomic } from "./utils.mjs";
+import { coverBatchLifecycle } from "./cover-batch-lifecycle.mjs";
 
 const coverBatchRoot = path.join(localFilesRoot, "create-story", "_cover-batches");
 const coverRoot = path.join(localFilesRoot, "covers");
@@ -26,7 +27,9 @@ function payloadPath(batchId) {
 function refreshInterrupted(batch) {
   if (batch.status !== "running" || activeCoverBatches.has(batch.id)) return batch;
   let alive = false;
-  try { process.kill(batch.pid, 0); alive = true; } catch {}
+  if (Number.isInteger(batch.pid) && batch.pid > 0) {
+    try { process.kill(batch.pid, 0); alive = true; } catch {}
+  }
   if (alive) return batch;
   const next = { ...batch, status: "interrupted", pid: null, finishedAt: nowIso() };
   writeJsonAtomic(payloadPath(batch.id), next);
@@ -34,7 +37,9 @@ function refreshInterrupted(batch) {
 }
 
 export function getCoverBatch(batchId) {
-  const batch = refreshInterrupted(readJson(payloadPath(batchId)));
+  const batch = refreshInterrupted(coverBatchLifecycle(
+    readJson(payloadPath(batchId)), directory(batchId), activeCoverBatches.get(batchId)?.pid,
+  ));
   const logPath = path.join(directory(batchId), "log.txt");
   return { ...batch, log: fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "" };
 }
