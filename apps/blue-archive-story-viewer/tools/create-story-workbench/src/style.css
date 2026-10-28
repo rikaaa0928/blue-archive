@@ -123,3 +123,10 @@ h2 { margin-bottom: 0; font-size: 20px; }.eyebrow { margin-bottom: 5px; color: #
 .tts-provider-selection, .voice-output-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0; }.tts-provider-selection label { display: inline-flex; align-items: center; gap: 5px; }.tts-provider-selection small { color: #64748b; }
 
 .tts-provider-selection input[type="checkbox"] { width: auto; }
+
+.tts-line-outputs { display: flex; flex-wrap: wrap; gap: 12px; }
+.tts-line-output { display: grid; gap: 5px; align-content: start; }
+.tts-line-output > b { color: #344b65; font-size: 11px; }
+.tts-line-output > em { max-width: 270px; color: #ae3e4e; font-size: 10px; font-style: normal; overflow-wrap: anywhere; }
+.production-audio-list article { grid-template-columns: 45px minmax(160px, 1fr) minmax(0, auto); }
+@media (max-width: 1150px) { .production-audio-list article { grid-template-columns: 45px minmax(0, 1fr); }.tts-line-outputs { grid-column: 2; } }

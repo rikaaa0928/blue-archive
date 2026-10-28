@@ -286,15 +286,19 @@
           <button class="ghost" :disabled="!ttsProviders.length || busy" @click="mutate('/voice-outputs', 'PATCH', { providers: ttsProviders })">应用配音选择</button>
           <button class="primary" :disabled="!ttsProviders.length || !voicePrerequisitesReady || busy" @click="run('production-tts', ttsOptions())">增量生成并上传所选配音</button>
           <div class="voice-output-status"><span v-for="(output, provider) in production.voice.outputs" :key="provider" :class="['badge', output.tts.voiceStoryReady ? 'completed' : 'ready']">{{ provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}：{{ output.tts.completed }}/{{ output.tts.total }} 条 · {{ output.tts.voiceStoryReady ? '已上传' : '待生成或已过期' }} · {{ output.recording.current ? '视频已生成' : '视频待生成' }}</span></div>
-          <label>试听产物<select :value="production.voiceOutput.provider" :disabled="busy" @change="selectVoiceOutput($event.target.value)"><option v-for="provider in production.voiceOutput.providers" :key="provider" :value="provider">{{ provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}</option></select></label>
-          <span v-if="production.voice.tts.exists" :class="['badge', production.voice.tts.current ? 'completed' : 'ready']">{{ production.voice.tts.completed }}/{{ production.voice.tts.total }} 条完成{{ production.voice.tts.current ? '' : ' · 上游已改动' }}</span>
           <div v-if="ttsLines.length" class="tts-audio-list production-audio-list">
-            <article v-for="line in ttsLines" :key="line.index" :class="{ skipped: line.skipped, failed: line.status === 'FAILED' }">
+            <article v-for="line in ttsLines" :key="line.index" :class="{ skipped: line.skipped, failed: line.outputs.some(output => output.status === 'FAILED') }">
               <b class="tts-line-index">#{{ line.index }}</b>
-              <div class="tts-line-copy"><strong>{{ line.speaker }}</strong><p>{{ line.textCn }}</p><small>{{ line.ttsText }}</small><em v-if="line.error">{{ line.error }}</em></div>
-              <span v-if="line.skipped" class="skip-pill">无语音</span>
-              <audio v-else-if="line.audioReady" controls preload="none" :src="line.audioUrl" />
-              <span v-else class="badge ready">{{ line.status }}</span>
+              <div class="tts-line-copy"><strong>{{ line.speaker }}</strong><p>{{ line.textCn }}</p><small>{{ line.ttsText }}</small></div>
+              <div class="tts-line-outputs">
+                <div v-for="output in line.outputs" :key="output.provider" class="tts-line-output">
+                  <b>{{ output.provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}</b>
+                  <span v-if="output.skipped" class="skip-pill">无语音</span>
+                  <audio v-else-if="output.audioReady" controls preload="none" :src="output.audioUrl" :aria-label="`${output.provider === 'gufo' ? 'GUFO' : 'ZeroTTS'} 第 ${line.index} 行试听`" />
+                  <span v-else class="badge ready">{{ output.status }}</span>
+                  <em v-if="output.error">{{ output.error }}</em>
+                </div>
+              </div>
             </article>
           </div>
         </section>
@@ -433,8 +437,24 @@ async function checkSourceAvailability() {
     if (res.ok) sourceCheck.value = payload.availability;
   } catch { sourceCheck.value = null; }
 }
-async function load() { if (!props.workspaceId) return; loading.value = true; try { const payload = await api(""); exists.value = payload.exists; production.value = payload.production; if (production.value?.voiceOutput) ttsProviders.value = [...production.value.voiceOutput.providers]; if (!exists.value) await checkSourceAvailability(); syncDrafts(); await syncSelectedCnRun(); await syncSelectedScriptRun(); if (production.value?.voice.tts.exists) await loadTtsLines(); else ttsLines.value = []; if (props.section === "production-voice" && production.value?.voice.speakers.scannedAt) await loadSpeakerContextStory(); loaded.value = true; } catch (cause) { emit("error", cause); } finally { loading.value = false; } }
-async function loadTtsLines() { const payload = await api("/tts/lines"); ttsLines.value = payload.lines; }
+async function load() { if (!props.workspaceId) return; loading.value = true; try { const payload = await api(""); exists.value = payload.exists; production.value = payload.production; if (production.value?.voiceOutput) ttsProviders.value = [...production.value.voiceOutput.providers]; if (!exists.value) await checkSourceAvailability(); syncDrafts(); await syncSelectedCnRun(); await syncSelectedScriptRun(); if (production.value) await loadTtsLines(); else ttsLines.value = []; if (props.section === "production-voice" && production.value?.voice.speakers.scannedAt) await loadSpeakerContextStory(); loaded.value = true; } catch (cause) { emit("error", cause); } finally { loading.value = false; } }
+async function loadTtsLines() {
+  const providers = production.value.voiceOutput.providers;
+  const results = await Promise.all(providers.map(async provider => ({
+    provider, ...(await api(`/tts/lines?voiceOutput=${encodeURIComponent(provider)}`)),
+  })));
+  const rows = new Map();
+  for (const result of results) for (const line of result.lines) {
+    if (!rows.has(line.index)) rows.set(line.index, { ...line, outputs: [] });
+    rows.get(line.index).outputs.push({ ...line, provider: result.provider });
+  }
+  ttsLines.value = [...rows.values()].sort((a, b) => a.index - b.index).map(row => ({
+    ...row,
+    outputs: providers.map(provider => row.outputs.find(output => output.provider === provider) || {
+      provider, status: 'NOT_CREATED', audioReady: false, skipped: row.skipped,
+    }),
+  }));
+}
 async function loadSpeakerContextStory() { if (speakerContextStory.value) return; speakerContextStory.value = (await api("/context-story")).story; }
 function syncDrafts() { if (!production.value) return; cnDraft.value = Object.fromEntries(production.value.story.map(row => [row.index, row.TextCn])); scriptDraft.value = Object.fromEntries(production.value.story.map(row => [row.index, row.TextJpVoice])); speakerDraft.value = Object.fromEntries(production.value.voice.speakers.items.map(item => [item.stableKey, { type: item.resolution?.type || (item.reason === "collective-speaker" ? "collective" : "character"), stableKey: item.resolution?.stableKey || "", characterName: item.resolution?.characterName || "", membersText: (item.resolution?.members || []).join(", ") }])); const first = humanSpeakers.value[0]; if (first && !activeSpeakerKey.value) { activeSpeakerKey.value = first.stableKey; activeSpeakerIndex.value = speakerIndices(first)[0] ?? null; speakerOccurrenceSelection.value[first.stableKey] = activeSpeakerIndex.value; } }
 function run(action, params = {}) { emit("run", action, params); }
