@@ -1314,6 +1314,7 @@ export async function createTask(args, line, reference, task) {
 function createGufoTask(args, line, reference, task) {
   const synthesis = {
     baseUrl: args.ttsBaseUrl, model: args.model, temperature: args.temperature,
+    seed: args.force ? crypto.randomInt(0, 0x100000000) : task?.synthesis?.seed,
     voice: reference.presetReference ? process.env.GUFO_NPC_VOICE || "default" : "voice-clone",
     referenceAudioPath: reference.presetReference ? undefined : reference.audioPath,
     referenceText: reference.presetReference ? undefined : reference.referenceText,

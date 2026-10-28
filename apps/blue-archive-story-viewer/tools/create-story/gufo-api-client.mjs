@@ -42,9 +42,13 @@ export function createGufoReferenceEncoder(encode = gufoReferenceAudio) {
 
 const encodeCachedReference = createGufoReferenceEncoder();
 
-export async function requestGufoSpeech({ baseUrl, apiKey = '', model, text, voice = 'default', referenceAudioPath, referenceText, temperature = 0.8, timeoutMs = 600_000, fetchImpl = fetch, encodeReference = encodeCachedReference }) {
+export async function requestGufoSpeech({ baseUrl, apiKey = '', model, text, voice = 'default', referenceAudioPath, referenceText, temperature = 0.8, seed, timeoutMs = 600_000, fetchImpl = fetch, encodeReference = encodeCachedReference }) {
   if (!model || !String(text).trim()) throw new Error('GUFO model and text are required');
   const body = { model, input: text, voice, response_format: 'wav', temperature };
+  if (seed !== undefined) {
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new Error('GUFO seed must be a uint32');
+    body.seed = seed;
+  }
   if (referenceAudioPath) {
     if (!String(referenceText || '').trim()) throw new Error('GUFO reference audio requires reference_text');
     body.reference_audio = encodeReference(referenceAudioPath);

@@ -30,6 +30,14 @@ test('rejects GUFO HTTP failures and malformed audio instead of saving it as spe
   await assert.rejects(requestGufoSpeech({ ...options, fetchImpl: async () => new Response('busy', { status: 503 }) }), /GUFO HTTP 503/);
   await assert.rejects(requestGufoSpeech({ ...options, fetchImpl: async () => new Response('{}') }), /invalid WAV/);
 });
+test('GUFO forwards an explicit regeneration seed and rejects invalid seeds before requesting speech', async () => {
+  const options = { baseUrl: 'http://gufo.test', model: 'fish-drama-3', text: 'test' };
+  await requestGufoSpeech({ ...options, seed: 123456, fetchImpl: async (url, init) => {
+    assert.equal(JSON.parse(init.body).seed, 123456);
+    return new Response(wav);
+  } });
+  await assert.rejects(requestGufoSpeech({ ...options, seed: -1 }), /seed must be/);
+});
 test('GUFO tasks are isolated from ZeroTTS IDs and reuse only matching synthesis settings', async () => {
   const args = { provider: 'gufo', model: 'fish-drama-3', ttsBaseUrl: 'http://gufo.test/v1', temperature: 0.8 };
   const ref = await uploadReference(args, { speaker: '__anonymous_npc__', characterName: 'NPC', presetReference: true, referenceId: 'zero-voice' });
@@ -41,6 +49,10 @@ test('GUFO tasks are isolated from ZeroTTS IDs and reuse only matching synthesis
   assert.equal(task.status, 'PENDING');
   assert.equal(await createTask(args, line, ref, task), task);
   assert.notEqual((await createTask({ ...args, model: 'other-model' }, line, ref, task)).taskId, task.taskId);
+  const regenerated = await createTask({ ...args, force: true }, line, ref, task);
+  assert.ok(Number.isInteger(regenerated.synthesis.seed));
+  assert.notEqual(regenerated.generationFingerprint, task.generationFingerprint);
+  assert.equal(await createTask(args, line, ref, regenerated), regenerated);
 });
 
 test('GUFO polling performs reference WAV conversion, synthesis, MP3 conversion and local result reuse', async t => {
