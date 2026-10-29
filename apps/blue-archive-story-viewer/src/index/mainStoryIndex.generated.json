@@ -138,6 +138,22 @@
           "TextJp": ""
         },
         "previous": 11060,
+        "next": 11090
+      },
+      {
+        "title": {
+          "TextJp": "恩知らずの血戦",
+          "TextCn": "背信弃义的血斗",
+          "TextTw": "背信棄義的血鬥",
+          "TextKr": "배은망덕한 혈투",
+          "TextEn": "Unrelenting Blood Feud",
+          "TextTh": "สงครามเดือดล้างบุญคุณ"
+        },
+        "story_id": 11090,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 11070,
         "next": 11100
       },
       {
@@ -153,7 +169,7 @@
         "abstract": {
           "TextJp": ""
         },
-        "previous": 11070,
+        "previous": 11090,
         "next": 11110
       },
       {
@@ -585,7 +601,7 @@
         "title": {
           "TextJp": "トリニティの裏切り者",
           "TextCn": "圣三一的叛徒",
-          "TextTw": "聖三一的叛徒",
+          "TextTw": "三一的叛徒",
           "TextKr": "트리니티의 배신자",
           "TextEn": "Trinity's Traitor",
           "TextTh": "คนทรยศในทรีนิตี้"
