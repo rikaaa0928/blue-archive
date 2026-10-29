@@ -613,6 +613,57 @@
       "selectionGroup": 5
     }
   ],
+  "eventStory/10034005": [],
+  "eventStory/10034010": [
+    {
+      "storyIndex": 3,
+      "selectionGroup": 1
+    },
+    {
+      "storyIndex": 21,
+      "selectionGroup": 3
+    },
+    {
+      "storyIndex": 26,
+      "selectionGroup": 0
+    },
+    {
+      "storyIndex": 32,
+      "selectionGroup": 5
+    },
+    {
+      "storyIndex": 56,
+      "selectionGroup": 7
+    },
+    {
+      "storyIndex": 116,
+      "selectionGroup": 10
+    },
+    {
+      "storyIndex": 159,
+      "selectionGroup": 12
+    },
+    {
+      "storyIndex": 169,
+      "selectionGroup": 0
+    },
+    {
+      "storyIndex": 173,
+      "selectionGroup": 0
+    },
+    {
+      "storyIndex": 194,
+      "selectionGroup": 14
+    },
+    {
+      "storyIndex": 232,
+      "selectionGroup": 16
+    },
+    {
+      "storyIndex": 259,
+      "selectionGroup": 18
+    }
+  ],
   "eventStory/10055005": [
     {
       "storyIndex": 97,
