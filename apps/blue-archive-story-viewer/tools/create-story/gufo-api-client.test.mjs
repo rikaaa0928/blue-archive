@@ -36,6 +36,21 @@ test('rejects GUFO HTTP failures and malformed audio instead of saving it as spe
   await assert.rejects(requestGufoSpeech({ ...options, fetchImpl: async () => new Response('busy', { status: 503 }) }), /GUFO HTTP 503/);
   await assert.rejects(requestGufoSpeech({ ...options, fetchImpl: async () => new Response('{}') }), /invalid WAV/);
 });
+test('GUFO merges both request text and reference transcript while preserving sampling and cues', async () => {
+  await requestGufoSpeech({ baseUrl: 'http://gufo.test', model: 'fish-drama-3',
+    text: '[delighted]来てくれてたんですね！\n[excited]そうです、バンドです！',
+    referenceText: '今年もよろしくね\n\n先生と一緒で嬉しいです', referenceAudioPath: '/test/ref.mp3',
+    seed: 746848081, temperature: 1, topP: 0.9, topK: 30, encodeReference: () => 'same-audio',
+    fetchImpl: async (url, init) => {
+      const body = JSON.parse(init.body);
+      assert.equal(body.input, '[delighted]来てくれてたんですね！[excited]そうです、バンドです！');
+      assert.equal(body.reference_text, '今年もよろしくね。先生と一緒で嬉しいです');
+      assert.equal(body.reference_audio, 'same-audio');
+      assert.deepEqual([body.seed, body.temperature, body.top_p, body.top_k], [746848081, 1, 0.9, 30]);
+      return new Response(wav);
+    },
+  });
+});
 test('GUFO forwards an explicit regeneration seed and rejects invalid seeds before requesting speech', async () => {
   const options = { baseUrl: 'http://gufo.test', model: 'fish-drama-3', text: 'test' };
   await requestGufoSpeech({ ...options, seed: 123456, fetchImpl: async (url, init) => {

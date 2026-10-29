@@ -1,4 +1,5 @@
 import { requestGufoSpeech } from "./gufo-api-client.mjs";
+import { mergeTtsLineBreaks } from "./tts-text-layout.mjs";
 import { configuredPath, parseLocalJson, serializeLocalJson } from "./local-paths.mjs";
 import childProcess from "child_process";
 import crypto from "crypto";
@@ -992,7 +993,7 @@ function prepareReferenceAudio({ args, speaker, characterName, manifest }) {
       manualSelection.every((name, index) => name === cachedSelection[index])
     );
     if (selectionMatches) {
-      const referenceText = fs.readFileSync(textPath, "utf8").trim();
+      const referenceText = mergeTtsLineBreaks(fs.readFileSync(textPath, "utf8").trim());
       const audioFingerprint = referenceAudioFingerprint(audioPath, referenceText);
       manifest.references[referenceKey] = {
         ...existing,
@@ -1027,7 +1028,7 @@ function prepareReferenceAudio({ args, speaker, characterName, manifest }) {
     manualSelection,
   );
   const clips = selectReferenceClips(candidates, args, speaker);
-  const referenceText = clips.map(clip => clip.text).join("\n\n");
+  const referenceText = mergeTtsLineBreaks(clips.map(clip => clip.text).join("\n\n"));
 
   if (!args.dryRun) {
     fs.mkdirSync(outputDir, { recursive: true });
@@ -1202,7 +1203,7 @@ async function uploadCurrentReference(args, reference) {
   const form = new FormData();
   form.append("name", name);
   form.append("description", `Blue Archive reference voice for ${reference.speaker}; audio sha256 ${reference.audioFingerprint}`);
-  form.append("reference_text", reference.referenceText);
+  form.append("reference_text", mergeTtsLineBreaks(reference.referenceText));
   form.append("audio", new Blob([audioBytes], { type: "audio/mpeg" }), path.basename(reference.audioPath));
   const listData = await apiRequest(args, "/voices");
   const voices = Array.isArray(listData) ? listData : listData?.items || [];
@@ -1260,6 +1261,7 @@ export async function createTask(args, line, reference, task) {
     (task.provider || "zerotts") === "zerotts" &&
     !args.force &&
     taskGeneratedText(task) === line.text &&
+    (task.synthesisText ?? taskGeneratedText(task)) === mergeTtsLineBreaks(line.text) &&
     task.speaker === line.speaker &&
     task.referenceId === reference.referenceId
   ) {
@@ -1282,7 +1284,7 @@ export async function createTask(args, line, reference, task) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      text: line.text,
+      text: mergeTtsLineBreaks(line.text),
       referenceId: reference.referenceId,
       model: args.model,
       format: "mp3",
@@ -1302,6 +1304,7 @@ export async function createTask(args, line, reference, task) {
     characterName: line.characterName,
     text: line.text,
     generatedText: line.text,
+    synthesisText: mergeTtsLineBreaks(line.text),
     generatedTextHash,
     referenceId: reference.referenceId,
     taskId: data.taskId,
@@ -1325,11 +1328,12 @@ function createGufoTask(args, line, reference, task) {
     seed: args.seed ?? (args.force ? crypto.randomInt(0, 0x100000000) : task?.synthesis?.seed),
     voice: reference.presetReference ? process.env.GUFO_NPC_VOICE || "default" : "voice-clone",
     referenceAudioPath: reference.presetReference ? undefined : reference.audioPath,
-    referenceText: reference.presetReference ? undefined : reference.referenceText,
+    referenceText: reference.presetReference ? undefined : mergeTtsLineBreaks(reference.referenceText),
   };
-  const generationFingerprint = textHash(JSON.stringify({ ...synthesis, referenceAudioPath: undefined, reference: reference.audioFingerprint, text: line.text, speaker: line.speaker }));
+  const generationFingerprint = textHash(JSON.stringify({ ...synthesis, referenceAudioPath: undefined, reference: reference.audioFingerprint, text: mergeTtsLineBreaks(line.text), speaker: line.speaker }));
   if (!args.force && task?.provider === "gufo" && task.generationFingerprint === generationFingerprint && task.taskId) {
-    task.synthesis = synthesis;
+    Object.assign(task, { synthesis, text: line.text, generatedText: line.text,
+      generatedTextHash: textHash(line.text), synthesisText: mergeTtsLineBreaks(line.text) });
     return task;
   }
   return {
@@ -1337,6 +1341,7 @@ function createGufoTask(args, line, reference, task) {
     resolvedSpeaker: line.resolvedSpeaker, characterName: line.characterName,
     provider: "gufo", taskId: `gufo-${crypto.randomUUID()}`, status: "PENDING",
     text: line.text, generatedText: line.text, generatedTextHash: textHash(line.text),
+    synthesisText: mergeTtsLineBreaks(line.text),
     referenceId: reference.referenceId, synthesis, generationFingerprint,
     audioPath: "", downloadedTaskId: "", needsPublish: true,
     generatedAt: new Date().toISOString(), createdAt: new Date().toISOString(),
@@ -1555,7 +1560,7 @@ export async function pollSingleTask({ args, task, storyId }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          text: task.text,
+          text: mergeTtsLineBreaks(task.text),
           referenceId: currentVoice.referenceId,
           model: args.model,
           format: "mp3",
@@ -1600,7 +1605,7 @@ export async function pollSingleTask({ args, task, storyId }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          text: taskGeneratedText(task), referenceId: currentVoice.referenceId,
+          text: mergeTtsLineBreaks(taskGeneratedText(task)), referenceId: currentVoice.referenceId,
           model: args.model, format: "mp3", chunkLength: args.chunkLength,
           temperature: args.temperature, deliveryMode: "DOWNLOAD",
         }),

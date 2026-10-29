@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { mergeTtsLineBreaks } from './tts-text-layout.mjs';
 
 export function gufoSpeechUrl(baseUrl) {
   const url = new URL(String(baseUrl).replace(/\/+$/u, '') + '/');
@@ -44,7 +45,7 @@ const encodeCachedReference = createGufoReferenceEncoder();
 
 export async function requestGufoSpeech({ baseUrl, apiKey = '', model, text, voice = 'default', referenceAudioPath, referenceText, temperature = 1.0, topP = 0.9, topK = 30, seed, timeoutMs = 600_000, fetchImpl = fetch, encodeReference = encodeCachedReference }) {
   if (!model || !String(text).trim()) throw new Error('GUFO model and text are required');
-  const body = { model, input: text, voice, response_format: 'wav', temperature, top_p: topP, top_k: topK };
+  const body = { model, input: mergeTtsLineBreaks(text), voice, response_format: 'wav', temperature, top_p: topP, top_k: topK };
   if (seed !== undefined) {
     if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new Error('GUFO seed must be a uint32');
     body.seed = seed;
@@ -52,7 +53,7 @@ export async function requestGufoSpeech({ baseUrl, apiKey = '', model, text, voi
   if (referenceAudioPath) {
     if (!String(referenceText || '').trim()) throw new Error('GUFO reference audio requires reference_text');
     body.reference_audio = encodeReference(referenceAudioPath);
-    body.reference_text = referenceText;
+    body.reference_text = mergeTtsLineBreaks(referenceText);
     body.voice = 'voice-clone';
   }
   const response = await fetchImpl(gufoSpeechUrl(baseUrl), {

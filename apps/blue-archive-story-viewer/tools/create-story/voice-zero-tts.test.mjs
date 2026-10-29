@@ -108,16 +108,17 @@ test("replaces a changed character reference before creating new TTS tasks", asy
     };
     const reference = {
       speaker: "아로나", characterName: "阿罗娜", audioPath,
-      referenceText: "こんにちは", audioFingerprint: "a".repeat(64),
+      referenceText: "今年もよろしくね\n\n先生と一緒で嬉しいです", audioFingerprint: "a".repeat(64),
       uploadedFingerprint: "b".repeat(64), referenceId: "old-reference",
     };
     const updated = await uploadReference({ ttsBaseUrl: "https://example.test/api/tts", characterVoices: path.join(directory, "voices.json") }, reference);
     assert.deepEqual(calls.map(call => call.method), ["GET", "DELETE", "POST"]);
     assert.match(calls[1].url, /\/voices\/ref\/old-reference$/u);
     assert.equal(calls[2].body.get("name"), "BA 阿罗娜");
+    assert.equal(calls[2].body.get("reference_text"), "今年もよろしくね。先生と一緒で嬉しいです");
     assert.equal(updated.referenceId, "new-reference");
     assert.equal(updated.uploadedFingerprint, reference.audioFingerprint);
-    const line = { index: 7, speaker: "아로나", characterName: "阿罗娜", text: "こんにちは" };
+    const line = { index: 7, speaker: "아로나", characterName: "阿罗娜", text: "[happy]こんにちは！\n先生" };
     globalThis.fetch = async (_url, options) => {
       calls.push({ method: options.method || "GET", body: options.body });
       return Response.json({ code: 200, data: { taskId: "new-task", status: "PENDING" } });
@@ -132,6 +133,9 @@ test("replaces a changed character reference before creating new TTS tasks", asy
     assert.equal(task.needsPublish, true);
     assert.equal(calls.at(-1).method, "POST");
     assert.equal(JSON.parse(calls.at(-1).body).referenceId, "new-reference");
+    assert.equal(JSON.parse(calls.at(-1).body).text, "[happy]こんにちは！先生");
+    assert.equal(task.generatedText, line.text);
+    assert.equal(task.synthesisText, "[happy]こんにちは！先生");
     calls.length = 0;
     globalThis.fetch = async (_url, options) => {
       calls.push(options.method || "GET");
