@@ -1037,6 +1037,7 @@ export function buildProductionStory(identityOrId) {
   const voiceStory = readJson(paths.ttsOutputStory);
   story.content.forEach((unit, index) => {
     unit.VoiceJp = String(voiceStory.content?.[index]?.VoiceJp ?? "");
+    unit.VoiceJpGainDb = Number(voiceStory.content?.[index]?.VoiceJpGainDb || 0);
   });
   const skipped = new Set(production.voice.script.effectiveSkippedIndices);
   story.content.forEach((unit, index) => {

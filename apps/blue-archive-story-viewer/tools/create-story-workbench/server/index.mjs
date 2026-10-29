@@ -497,6 +497,7 @@ async function handleApi(request, response, parsedUrl) {
           skipped: skippedLine,
           status: skippedLine ? "SKIPPED" : String(task?.status ?? "NOT_CREATED"),
           audioReady,
+          gainDb: Number(task?.playbackGainDb || 0),
           audioUrl: audioReady ? `${pathname}?voiceOutput=${paths.voiceProvider}&audio=${index}&token=${encodeURIComponent(String(task.downloadedTaskId || task.taskId || "audio"))}` : null,
           error: String(task?.errorMessage ?? ""),
         };

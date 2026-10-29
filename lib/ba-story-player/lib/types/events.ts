@@ -279,6 +279,7 @@ export interface PlayAudio {
   /** Fade the current sound effect to silence, in seconds. */
   fadeSfxSeconds?: number;
   voiceJPUrl?: string;
+  voiceGainDb?: number;
 }
 
 export type BGEffectItem = Omit<BGEffectExcelTableItem, "Effect"> & {

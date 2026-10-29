@@ -892,6 +892,7 @@ function productionTtsOne(workspace, params = {}) {
   const canonical = productionInputStory(workspace.id, { includeCn: true, includeScript: true });
   canonical.content.forEach((unit, index) => {
     unit.VoiceJp = String(published.content?.[index]?.VoiceJp ?? "");
+    unit.VoiceJpGainDb = Number(published.content?.[index]?.VoiceJpGainDb || 0);
   });
   writeJsonAtomic(paths.ttsOutputStory, canonical);
   const latest = getProduction(workspace.id, { includeStory: false, includeHistory: false });

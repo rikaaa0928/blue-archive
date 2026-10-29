@@ -1,4 +1,5 @@
 import eventBus from "@/eventBus";
+import { voiceGain } from "@/voiceGain";
 import { usePlayerStore } from "@/stores";
 import { useUiState } from "@/stores/state";
 import type { PlayAudio } from "@/types/events";
@@ -34,7 +35,7 @@ export function initOfflineSound(): boolean {
     }
     if (info.fadeSfxSeconds !== undefined) sink!.fade("sfx", info.fadeSfxSeconds);
     if (info.soundUrl) sink!.play(info.soundUrl, "sfx", volume("sfx"));
-    if (info.voiceJPUrl) sink!.play(info.voiceJPUrl, "voice", volume("voice"));
+    if (info.voiceJPUrl) sink!.play(info.voiceJPUrl, "voice", volume("voice") * voiceGain(info.voiceGainDb));
   }
   eventBus.on("playAudio", play);
   eventBus.on("playEmotionAudio", name => sink.play(usePlayerStore().emotionSoundUrl(name), "emotion", volume("emotion")));

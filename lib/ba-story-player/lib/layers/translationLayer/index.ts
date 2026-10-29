@@ -408,6 +408,7 @@ export function translate(rawStory: TranslatedStoryUnit): StoryUnit[] {
       soundUrl: utils.getSoundUrl(rawStoryUnit.Sound),
       fadeSfxSeconds: parseSoundCommand(rawStoryUnit.Sound).fadeSeconds,
       voiceJPUrl: utils.getVoiceJPUrl(rawStoryUnit.VoiceJp),
+      voiceGainDb: rawStoryUnit.VoiceJpGainDb ?? 0,
     };
     unit.transition = playerStore.TransitionExcelTable.get(
       rawStoryUnit.Transition

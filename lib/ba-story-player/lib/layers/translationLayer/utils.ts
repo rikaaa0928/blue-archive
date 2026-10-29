@@ -459,6 +459,7 @@ const IterateStoryUnitFun: IterateStoryUnit = {
       soundUrl: cur?.soundUrl ?? "",
       fadeSfxSeconds: cur?.fadeSfxSeconds,
       voiceJPUrl: cur?.voiceJPUrl ?? "",
+      voiceGainDb: cur?.voiceGainDb ?? 0,
     };
   },
   characters(prv: Character[], cur: Character[]) {

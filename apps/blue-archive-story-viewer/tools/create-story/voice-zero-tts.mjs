@@ -40,7 +40,7 @@ const collectiveConfigRoot = path.join(
   "config",
   "collective-voices",
 );
-const collectiveMixVersion = "collective-v2-speaker-volume";
+const collectiveMixVersion = "collective-v3-playback-gain";
 
 const flatStoryTypes = new Set(["main", "other"]);
 const nestedStoryTypes = new Set(["favor", "event", "group", "mini"]);
@@ -1698,7 +1698,7 @@ async function downloadTaskAudio({ args, task, storyId }) {
   task.downloadedAt = new Date().toISOString();
 }
 
-function mixCollectiveTask({ args, task, storyId }) {
+export function mixCollectiveTask({ args, task, storyId }) {
   const memberOrder = Array.isArray(task.memberOrder)
     ? task.memberOrder
     : Object.keys(task.members || {});
@@ -1724,6 +1724,7 @@ function mixCollectiveTask({ args, task, storyId }) {
     downloadedTaskId: member.downloadedTaskId,
     downloadedTextHash: member.downloadedTextHash,
     normalizedAudioHash: member.speakerNormalization?.outputHash,
+    playbackGainDb: Number(member.playbackGainDb || 0),
     delayMs: Math.max(
       0,
       Math.round(Number(memberOverrides[member.speaker]?.delayMs || 0)),
@@ -1763,7 +1764,7 @@ function mixCollectiveTask({ args, task, storyId }) {
   const filters = mixInputs.map((input, index) =>
     `[${index}:a]aresample=44100,` +
       "aformat=sample_fmts=fltp:channel_layouts=mono," +
-      `volume=${input.gainDb}dB,adelay=${input.delayMs}:all=1[a${index}]`,
+      `volume=${input.gainDb + input.playbackGainDb}dB,adelay=${input.delayMs}:all=1[a${index}]`,
   );
   filters.push(
     `${mixInputs.map((_, index) => `[a${index}]`).join("")}` +
@@ -1795,6 +1796,7 @@ function mixCollectiveTask({ args, task, storyId }) {
   task.status = "COMPLETED";
   task.audioPath = audioPath;
   task.audioDuration = Number(getAudioDuration(audioPath).toFixed(3));
+  task.playbackGainDb = 0; // Member gains are already applied inside this mix.
   task.mix = {
     version: collectiveMixVersion,
     inputsHash,

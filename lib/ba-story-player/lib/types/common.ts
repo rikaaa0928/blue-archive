@@ -163,6 +163,7 @@ export interface StoryRawUnit {
   TextTw?: string;
   TextEn?: string;
   VoiceJp: string;
+  VoiceJpGainDb?: number;
 }
 export type StoryType =
   | "title"

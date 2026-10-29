@@ -564,6 +564,28 @@ test('an entirely silent cast completes the voice stage and assembly without syn
   } finally {fs.rmSync(root,{recursive:true,force:true});}
 });
 
+test("assembly carries source-audio gain from the voice output instead of the base story", () => {
+  const identity = { type: "other", storyId: "999999999917" };
+  const root = workspaceDirectory(identity);
+  fs.rmSync(root, { recursive: true, force: true });
+  try {
+    const workspace = ensureWorkspace(identity);
+    const base = story();
+    base.content[0].VoiceJp = "https://example.test/source.mp3";
+    initializeProduction(workspace.id, base, { source: "test", baseline: { adopted: true, preservedVoiceIndices: [0] } }, { approveCnBaseline: true, approveVoiceScriptBaseline: true });
+    productionTts(workspace);
+    const current = getProduction(workspace.id);
+    const voicePath = path.join(current.paths.root, "tracks/voice/tts/story-with-voice.json");
+    const output = JSON.parse(fs.readFileSync(voicePath, "utf8"));
+    output.content[0].VoiceJpGainDb = 6;
+    fs.writeFileSync(voicePath, JSON.stringify(output));
+    const assembled = buildProductionStory(workspace.id);
+    const artifact = JSON.parse(fs.readFileSync(assembled.paths.assemblyStory, "utf8"));
+    assert.equal(artifact.content[0].VoiceJpGainDb, 6);
+    assert.equal(artifact.content[1].VoiceJpGainDb, 0);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test("recording defaults preserve valid choices and legacy metadata while filling missing or invalid defaults", () => {
   const stored = { defaultSelectionGroups: { 0: 2, 10: 99 }, checkedSelectionKeys: ["0:1"], updatedAt: "previous" };
   const choices = [0, 10, 20].map(index => ({ index, options: [{ selectionGroup: -1 }, { selectionGroup: 1 }, { selectionGroup: 2 }] }));

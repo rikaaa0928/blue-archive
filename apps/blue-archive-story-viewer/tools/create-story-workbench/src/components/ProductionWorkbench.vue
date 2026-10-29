@@ -295,7 +295,7 @@
                 <div v-for="output in line.outputs" :key="output.provider" class="tts-line-output">
                   <b>{{ output.provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}</b>
                   <span v-if="output.skipped" class="skip-pill">无语音</span>
-                  <audio v-else-if="output.audioReady" controls preload="none" :src="output.audioUrl" :aria-label="`${output.provider === 'gufo' ? 'GUFO' : 'ZeroTTS'} 第 ${line.index} 行试听`" />
+                  <VoiceAudio v-else-if="output.audioReady" :src="output.audioUrl" :gain-db="output.gainDb" :label="`${output.provider === 'gufo' ? 'GUFO' : 'ZeroTTS'} 第 ${line.index} 行试听`" />
                   <span v-else class="badge ready">{{ output.status }}</span>
                   <em v-if="output.error">{{ output.error }}</em>
                 </div>
@@ -380,6 +380,7 @@
 </template>
 
 <script setup lang="ts">
+import VoiceAudio from "./VoiceAudio.vue";
 import { computed, defineComponent, h, nextTick, onMounted, ref, watch } from "vue";
 import StoryPlayer from "ba-story-player";
 import { parseCollectiveMemberKeys } from "../../lib/collective-members.mjs";

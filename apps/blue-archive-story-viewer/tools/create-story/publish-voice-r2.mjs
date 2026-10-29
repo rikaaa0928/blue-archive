@@ -308,7 +308,12 @@ function collectVoiceItems(story, args, manifest) {
     }
 
     const relativePath = relativeToRoot.split(path.sep).join("/");
-    const objectKey = joinUrlPath(args.keyPrefix, relativePath);
+    // Keep old baked-gain URLs immutable; source audio gets a content revision.
+    const revision = task.playbackGainDb !== undefined
+      ? task.speakerNormalization?.sourceHash || task.mix?.inputsHash : "";
+    const publishedPath = revision
+      ? relativePath.replace(/(\.[^/.]+)$/u, `.source-${revision}$1`) : relativePath;
+    const objectKey = joinUrlPath(args.keyPrefix, publishedPath);
     const publicUrl = joinUrlPath(args.publicBaseUrl, objectKey);
     items.push({
       index: task.index,
@@ -318,7 +323,8 @@ function collectVoiceItems(story, args, manifest) {
       publicUrl,
       alreadyPublished:
         task.needsPublish !== true &&
-        (currentVoiceJp === publicUrl || manifestProvesCurrentAudioPublished(task)),
+        (revision ? task.publishedObjectKey === objectKey :
+          (currentVoiceJp === publicUrl || manifestProvesCurrentAudioPublished(task))),
       task,
     });
   }
@@ -348,6 +354,7 @@ async function uploadItems(args, items, manifestPath, manifest) {
 
     await uploadItemWithRetry(args, item);
     item.task.needsPublish = false;
+    item.task.publishedObjectKey = item.objectKey;
     item.task.publishedTaskId =
       item.task.taskId || item.task.mix?.inputsHash;
     item.task.publishedText =
@@ -622,6 +629,7 @@ async function main() {
 
   let rewritten = 0;
   for (const item of items) {
+    story.content[item.index].VoiceJpGainDb = Number(item.task.playbackGainDb || 0);
     if (story.content[item.index].VoiceJp !== item.publicUrl) {
       story.content[item.index].VoiceJp = item.publicUrl;
       rewritten++;

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const version = "speaker-lufs-v1";
+const version = "speaker-playback-gain-v2";
 const hashFile = file => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
 // One fixed gain for the whole speaker, capped by the loudest true peak.
@@ -27,6 +27,16 @@ export function normalizeSpeakerAudio(tasks, { save = () => {} } = {}) {
       state = task.speakerNormalization = { sourceId, sourcePath, sourceHash: hashFile(sourcePath) };
       save();
     }
+    // Migrate legacy baked gain once, preserving the exact source bytes.
+    if (hashFile(task.audioPath) !== state.sourceHash) {
+      const temporary = `${task.audioPath}.source.part.mp3`;
+      try {
+        fs.copyFileSync(state.sourcePath, temporary);
+        fs.renameSync(temporary, task.audioPath);
+      } finally { fs.rmSync(temporary, { force: true }); }
+      task.needsPublish = true;
+      save();
+    }
     const group = groups.get(task.speaker) || [];
     group.push(task);
     groups.set(task.speaker, group);
@@ -36,6 +46,7 @@ export function normalizeSpeakerAudio(tasks, { save = () => {} } = {}) {
       version, sources: group.map(task => task.speakerNormalization.sourceHash),
     })).digest("hex");
     if (group.every(task => task.speakerNormalization.inputsHash === inputsHash &&
+      task.playbackGainDb === task.speakerNormalization.gainDb &&
       task.speakerNormalization.outputHash === hashFile(task.audioPath))) continue;
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ba-speaker-volume-"));
     try {
@@ -54,21 +65,11 @@ export function normalizeSpeakerAudio(tasks, { save = () => {} } = {}) {
       if (!measurement) throw new Error(`Missing loudness measurement for ${speaker}`);
       const gainDb = speakerGainDb(Number(measurement.input_i), Number(measurement.input_tp));
       for (const task of group) {
-        const temporary = `${task.audioPath}.normalized.part.mp3`;
-        try {
-          childProcess.execFileSync("ffmpeg", [
-            "-y", "-hide_banner", "-loglevel", "error", "-i", task.speakerNormalization.sourcePath,
-            "-af", `volume=${gainDb}dB`, "-c:a", "libmp3lame", "-b:a", "192k", temporary,
-          ], { stdio: "pipe" });
-          fs.renameSync(temporary, task.audioPath);
-        } finally {
-          fs.rmSync(temporary, { force: true });
-        }
         Object.assign(task.speakerNormalization, {
           version, inputsHash, gainDb, integratedLufs: Number(measurement.input_i),
           truePeakDb: Number(measurement.input_tp), outputHash: hashFile(task.audioPath),
         });
-        task.needsPublish = true;
+        task.playbackGainDb = gainDb;
         save();
       }
       console.log(`Speaker volume ${speaker}: ${measurement.input_i} LUFS, gain ${gainDb.toFixed(2)} dB (${group.length} clips)`);

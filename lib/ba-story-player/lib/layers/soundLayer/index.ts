@@ -5,6 +5,7 @@ import { watch } from "vue";
 import { useUiState } from "@/stores/state";
 import { PlayAudio } from "@/types/events";
 import { initOfflineSound } from "./offline";
+import { setHowlVoiceGain, releaseHowlVoiceGain } from "@/voiceGain";
 import { BGMExcelTableItem } from "@/types/excels";
 import { getR2AssetFallbackUrl } from "@/utils";
 
@@ -144,6 +145,7 @@ export function soundDispose() {
 function soundUnload() {
   soundDispose();
   for (const sound of audioMap.values()) {
+    releaseHowlVoiceGain(sound);
     sound.unload();
   }
   audioMap.clear();
@@ -332,6 +334,13 @@ export function soundInit() {
         cleanup();
         eventBus.emit("playVoiceJPError", { url: voiceUrl, error });
       };
+      const applyGain = () => {
+        if (Howler.ctx && Howler.masterGain) {
+          setHowlVoiceGain(currentVoice, Howler.ctx, Howler.masterGain, playAudioInfo.voiceGainDb);
+        }
+      };
+      applyGain();
+      currentVoice.once("play", applyGain);
       currentVoice.volume(channelVolume("voiceVolume"));
       currentVoice.once("end", handleEnd);
       currentVoice.once("loaderror", handleError);
