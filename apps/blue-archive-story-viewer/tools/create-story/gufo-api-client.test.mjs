@@ -8,6 +8,9 @@ test('GUFO URL supports root and /v1 addresses without duplicate version prefixe
   assert.equal(gufoSpeechUrl('http://example.test:8080'), 'http://example.test:8080/v1/audio/speech');
   assert.equal(gufoSpeechUrl('http://example.test/v1/'), 'http://example.test/v1/audio/speech');
   assert.equal(parseArgs(['1', '--tts-provider', 'gufo']).model, 'fish-drama-3');
+  assert.equal(parseArgs(['1', '--tts-provider', 'gufo']).temperature, 0.6);
+  assert.equal(parseArgs(['1', '--tts-provider', 'zerotts']).temperature, 0.8);
+  assert.equal(parseArgs(['1', '--temperature', '0.4', '--tts-provider', 'gufo']).temperature, 0.4);
   assert.equal(parseArgs(['1']).provider, process.env.STORY_TTS_PROVIDER || 'zerotts');
   assert.throws(() => parseArgs(['1','--tts-provider','invalid']), /tts-provider/);
 });
@@ -24,6 +27,7 @@ test('GUFO clone requests use base64 reference WAV, bearer auth and a binary WAV
   assert.equal(seen.body.voice, 'voice-clone');
   assert.equal(seen.body.response_format, 'wav');
   assert.equal(seen.body.input, '[happy]先生！');
+  assert.equal(seen.body.temperature, 0.6);
 });
 test('rejects GUFO HTTP failures and malformed audio instead of saving it as speech', async () => {
   const options = { baseUrl: 'http://gufo.test', model: 'fish-drama-3', text: 'test' };

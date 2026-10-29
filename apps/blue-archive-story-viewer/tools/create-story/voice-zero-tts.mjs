@@ -103,7 +103,7 @@ Options:
   --model <model>           TTS model (GUFO default: fish-drama-3), default: ${defaultModel}
   --tts-base-url <url>      ZeroTTS base url, default: ${defaultTtsBaseUrl}
   --chunk-length <n>        ZeroTTS chunkLength, default: 300
-  --temperature <n>         ZeroTTS temperature, default: 0.8
+  --temperature <n>         temperature, default: GUFO 0.6 / ZeroTTS 0.8
   --poll-interval <n>       seconds between task polls, default: 8
   --poll-timeout <n>        max seconds for --stage all/--stage poll, default: 1800
   --limit <n>               process at most n story voice lines
@@ -154,7 +154,7 @@ export function parseArgs(argv) {
     model: "",
     ttsBaseUrl: "",
     chunkLength: 300,
-    temperature: 0.8,
+    temperature: undefined,
     pollInterval: 8,
     pollTimeout: 1800,
     limit: 0,
@@ -292,6 +292,7 @@ export function parseArgs(argv) {
     throw new Error(`Unexpected positional arguments: ${positional.slice(1).join(" ")}`);
   }
   if (!["zerotts", "gufo"].includes(args.provider)) throw new Error("--tts-provider must be zerotts or gufo");
+  args.temperature ??= args.provider === "gufo" ? 0.6 : 0.8;
   args.model ||= args.provider === "gufo" ? process.env.GUFO_TTS_MODEL || "fish-drama-3" : process.env.ZERO_TTS_MODEL || defaultModel;
   args.ttsBaseUrl ||= args.provider === "gufo" ? process.env.GUFO_API_URL || "http://192.168.0.121:8080/v1" : process.env.ZERO_TTS_BASE_URL || defaultTtsBaseUrl;
   return args;
