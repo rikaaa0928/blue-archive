@@ -1,3 +1,5 @@
+import { stripDrama3WordTags } from "./tts-word-tags.mjs";
+
 const lineBreak = /\r\n?|\n|\u2028|\u2029/u;
 const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const cueOnly = /^(?:\[[^\[\]]+\]\s*)+$/u;
@@ -15,11 +17,15 @@ export function mergeTtsLineBreaks(value) {
       result += next;
       continue;
     }
-    const spoken = result.replace(/\[[^\[\]]+\]/gu, "").trim();
+    const spoken = stripDrama3WordTags(result).replace(/\[[^\[\]]+\]/gu, "").trim();
     const japaneseOrChinese = cjk.test(spoken + next.replace(/\[[^\[\]]+\]/gu, ""));
     const end = spoken.replace(/[」』）)\]】》〉”’"']+$/u, "").trimEnd();
     if (!endingPunctuation.test(end)) result += japaneseOrChinese ? "。" : ".";
     result += (japaneseOrChinese ? "" : " ") + next;
   }
   return result;
+}
+
+export function zeroTtsRequestText(value) {
+  return mergeTtsLineBreaks(stripDrama3WordTags(value));
 }

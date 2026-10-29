@@ -232,9 +232,10 @@
 
         <section class="stage-card">
           <div class="stage-heading"><div><p class="eyebrow">VOICE SCRIPT</p><h2>日语配音稿</h2></div><span :class="['badge', production.voice.script.ready ? 'completed' : 'ready']">{{ scriptStateLabel }}</span></div>
-          <p class="stage-description">整体生成只添加与表演有关的情绪提示。整体通过后，人工文本与“无语音”标记都在永久微调区增量保存。</p>
+          <p class="stage-description">保留完整日语台词，合并排版换行，连续语气使用简短提示。Drama 3 可对局部词语添加配对表演标签；ZeroTTS 仅去掉这些标签、保留词语。整体通过后，人工文本与“无语音”标记增量保存。</p>
           <div class="production-toolbar">
             <label>配音稿模型<input v-model.trim="scriptModel" placeholder="gemini-3.7-flash" /></label>
+            <label>配音稿规则<select v-model="scriptProfile" :disabled="busy"><option value="drama-3">Drama 3 · 支持词级表演</option><option value="standard">S2 Pro / Drama 3 · 情绪提示</option></select></label>
             <label class="wide">整体重做指导意见<textarea v-model="scriptGuidance" rows="2" /></label>
             <button class="primary" :disabled="busy" @click="generateScript">{{ production.voice.script.generationCount ? '按指导整体重新生成' : '生成日语配音稿' }}</button>
           </div>
@@ -243,7 +244,7 @@
             <nav class="run-selector" aria-label="日语配音稿候选方案">
               <button v-for="run in [...production.voice.script.llmRuns].reverse()" :key="run.id" :class="{ active: selectedScriptRunId === run.id }" @click="selectScriptRun(run.id)">
                 <b>方案 {{ scriptRunNumber(run) }}</b>
-                <small>{{ run.model || '默认模型' }} · {{ formatTime(run.generatedAt) }}</small>
+                <small>{{ run.model || '默认模型' }}<template v-if="run.voiceProfile"> · {{ run.voiceProfile === 'drama-3' ? 'Drama 3 词级表演' : '兼容情绪提示' }}</template> · {{ formatTime(run.generatedAt) }}</small>
                 <span v-if="production.voice.script.approvedRunId === run.id">✓ 已确认</span>
               </button>
             </nav>
@@ -404,6 +405,7 @@ function ttsOptions() {
 }
 const cnModel = ref((localStorage.getItem("story-workbench-cn-llm-model") === "gemini-3.1-pro-preview" ? "gemini-4-argon" : localStorage.getItem("story-workbench-cn-llm-model")) || "gemini-4-argon");
 const scriptModel = ref(localStorage.getItem("story-workbench-voice-script-llm-model") || legacyModel);
+const scriptProfile = ref(localStorage.getItem("story-workbench-voice-script-profile") === "standard" ? "standard" : "drama-3");
 const cnGuidance = ref(""); const scriptGuidance = ref(""); const query = ref("");
 const cnDraft = ref({}); const scriptDraft = ref({}); const speakerDraft = ref({});
 const selectedCnRunId = ref(""); const selectedCnRun = ref(null); const cnRunLoading = ref(false);
@@ -462,7 +464,7 @@ function rescanSpeakers() { if (!window.confirm("重新扫描会覆盖当前人�
 function persistModel(target, storageKey, defaultModel = "gemini-3.7-flash") { if (!target.value) target.value = defaultModel; localStorage.setItem(storageKey, target.value); return target.value; }
 async function mutate(suffix, method, body) { try { await api(suffix, { method, body: JSON.stringify(body) }); await load(); emit("changed"); } catch (cause) { emit("error", cause); } }
 function generateCn() { const model = persistModel(cnModel, "story-workbench-cn-llm-model", "gemini-4-argon"); run("production-cn-generate", { model, guidance: cnGuidance.value, refreshCache: Boolean(production.value.cn.generationCount) }); }
-function generateScript() { const model = persistModel(scriptModel, "story-workbench-voice-script-llm-model"); run("production-voice-script-generate", { model, guidance: scriptGuidance.value }); }
+function generateScript() { const model = persistModel(scriptModel, "story-workbench-voice-script-llm-model"); localStorage.setItem("story-workbench-voice-script-profile", scriptProfile.value); run("production-voice-script-generate", { model, guidance: scriptGuidance.value, voiceProfile: scriptProfile.value }); }
 function approveCn() { mutate("/cn/approve", "POST", { runId: selectedCnRunId.value }); } function approveScript() { mutate("/voice-script/approve", "POST", { runId: selectedScriptRunId.value }); }
 function revokeCnApproval() { const count = Number(production.value?.cn.editCount || 0); if (!window.confirm(`撤销当前简中方案确认，并永久清除 ${count} 条人工微调记录？LLM 生成方案不会删除。`)) return; mutate("/cn/revoke-approval", "POST", {}); }
 function revokeScriptApproval() { const count = Number(production.value?.voice.script.editCount || 0); if (!window.confirm(`撤销当前配音稿方案确认，并永久清除 ${count} 条人工微调记录和手动无语音标记？LLM 生成方案不会删除。`)) return; mutate("/voice-script/revoke-approval", "POST", {}); }

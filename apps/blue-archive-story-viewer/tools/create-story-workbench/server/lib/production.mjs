@@ -714,6 +714,8 @@ export function recordVoiceScriptGeneration(identityOrId, story, result, options
     generatedAt,
     model: String(options.model ?? ""),
     guidance: String(options.guidance ?? ""),
+    voiceProfile: options.voiceProfile || "standard",
+    voiceScriptRulesVersion: options.voiceScriptRulesVersion || "",
     beforeDigest: previous.digest,
     afterDigest: trackDigest(rows),
     rows,

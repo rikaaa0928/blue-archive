@@ -36,6 +36,15 @@ test('rejects GUFO HTTP failures and malformed audio instead of saving it as spe
   await assert.rejects(requestGufoSpeech({ ...options, fetchImpl: async () => new Response('busy', { status: 503 }) }), /GUFO HTTP 503/);
   await assert.rejects(requestGufoSpeech({ ...options, fetchImpl: async () => new Response('{}') }), /invalid WAV/);
 });
+test('GUFO preserves supported Drama-3 paired word tags in the request', async () => {
+  await requestGufoSpeech({ baseUrl: 'http://gufo.test', model: 'fish-drama-3',
+    text: '[angry]私<emphasis>ツンデレ</emphasis>じゃなくない！？\n<forceful>ムカつくなぁっ！</forceful>',
+    fetchImpl: async (url, init) => {
+      assert.equal(JSON.parse(init.body).input, '[angry]私<emphasis>ツンデレ</emphasis>じゃなくない！？<forceful>ムカつくなぁっ！</forceful>');
+      return new Response(wav);
+    },
+  });
+});
 test('GUFO merges both request text and reference transcript while preserving sampling and cues', async () => {
   await requestGufoSpeech({ baseUrl: 'http://gufo.test', model: 'fish-drama-3',
     text: '[delighted]来てくれてたんですね！\n[excited]そうです、バンドです！',

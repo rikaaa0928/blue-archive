@@ -1,3 +1,4 @@
+import { voiceScriptProfile, voiceScriptStyleGuide, voiceScriptRulesVersion, normalizeGeneratedVoiceScript } from "./voice-script-rules.mjs";
 import { createResponsesClient, generateStructuredResponse, responseText as extractResponseText, SchemaType as Type } from "./responses-client.mjs";
 import fs from "fs";
 import path from "path";
@@ -32,39 +33,42 @@ const nestedStoryTypes = new Set(["favor", "event", "group", "mini"]);
 const systemInstruction = `You are a senior Japanese voice director for Blue Archive.
 
 Your only output for each requested story line is TextJpVoice: the original
-Japanese TextJp enriched with concise voice emotion tags.
+Japanese TextJp enriched with concise voice emotion cues and profile-supported markup.
 
 Rules:
 - Use the provided full story outline, character roster, local scene context,
   script cues, SFX, BGM, and neighboring lines.
 - TextJpVoice must stay Japanese. Do not translate it.
-- TextJpVoice should preserve the original Japanese wording and line breaks,
-  only inserting concise English tags that describe the character's emotion.
+- Preserve all original Japanese spoken words, readings and their order.
+  Merge layout line breaks into one utterance; use punctuation at boundaries.
+  Only add concise emotion cues and the explicitly enabled profile markup.
 - Ruby annotations in TextJp have already been replaced with their phonetic
   readings in code. Preserve those readings exactly in TextJpVoice.
 - "[USERNAME]" placeholders have already been replaced with "エロマンガ".
   Preserve it as "エロマンガ". Do not re-introduce "[USERNAME]".
-- Prefer the supplied official Basic + Advanced Emotion tags. Fish Audio S2
-  also supports natural-language bracket cues: when the official vocabulary is
+- Prefer the supplied official Basic + Advanced Emotion tags. Fish Audio S2 Pro and Drama 3
+  also support natural-language bracket cues: when the official vocabulary is
   genuinely insufficient, you may invent a short description of an emotional
   state only. It must not describe a sound, action, pause, volume, pitch,
   speaking technique, ambience, or delivery effect.
-- Never output tone markers, Audio Effects, or Special Effects.
+- Use only the active voice profile's supported delivery markup. Never invent
+  bracketed sound effects or performance commands.
 - Forbidden examples include [laughing], [chuckling], [sobbing], [sighing],
   [panting], [gasping], [yawning], [snoring], [clear throat], [shouting],
   [screaming], [whispering], [soft tone], [emphasis], [break], [long-break],
   [audience laughing], [background laughter], and [crowd laughing].
 - Be expressive enough for voice generation. Use script cues, punctuation,
   speaker personality, and local context to infer tone.
-- Follow Fish Audio's guidance: use one primary emotion per sentence when an
-  emotion is clear. Neutral dialogue may use no tag. Multiple tags are allowed
-  only when separate sentences or phrases genuinely transition emotions.
+- Use 0-1 primary starting emotion for a continuous delivery, even across
+  several sentences. Neutral dialogue may use no tag. Additional cues are
+  allowed only at a genuine emotional turn, not at every sentence mechanically.
 - Emotion tags MUST be placed at the very beginning of the sentence or phrase
   they apply to. NEVER place an emotion tag at the end of a sentence. For
   example: "[excited]大丈夫そうですね。" is correct, but
   "大丈夫そうですね。[excited]" is strictly forbidden.
 - Calm one-sentence dialogue can use 0-1 tag. Do not tag every phrase.
-- TextJpVoice must ONLY contain spoken dialogue, emotion tags, and basic punctuation.
+- TextJpVoice must ONLY contain spoken dialogue, emotion cues, basic punctuation,
+  and the active profile's allowed paired word tags. No structural speaker tokens.
 - Remove ALL decorative symbols that are not pronounced (e.g., "☆", "★",
   "♪", "♡", "♥", "！？？", "～") from TextJpVoice. Keep only standard
   grammatical punctuation (e.g., "。", "、", "！", "？", "……").
@@ -89,6 +93,7 @@ Options:
   --output <file>           write to another file, default: overwrite source
   --model <model>           LLM model via CPA Responses, default: ${defaultModel}
   --guidance <text>         reviewer guidance for this full generation run
+  --voice-profile <name>    standard (S2-compatible) or drama-3 (paired word tags)
   --project <project>       Legacy option (ignored)
   --location <location>     Legacy option (ignored)
   --batch-size <n>          target text units per LLM call, default: ${defaultBatchSize}
@@ -118,6 +123,7 @@ function parseArgs(argv) {
     output: "",
     model: process.env.GEMINI_MODEL || defaultModel,
     guidance: "",
+    voiceProfile: "standard",
     project: "",
     location: "",
     batchSize: defaultBatchSize,
@@ -145,6 +151,9 @@ function parseArgs(argv) {
         break;
       case "--model":
         args.model = readOptionValue(argv, ++index, arg);
+        break;
+      case "--voice-profile":
+        args.voiceProfile = voiceScriptProfile(readOptionValue(argv, ++index, arg));
         break;
       case "--guidance":
         args.guidance = readOptionValue(argv, ++index, arg);
@@ -435,6 +444,7 @@ function buildPrompt({
   batch,
   context,
   guidance = "",
+  voiceProfile = "standard",
 }) {
   const storyTitle =
     textUnits.find(unit => unit.role === "title")?.textJp ||
@@ -444,7 +454,7 @@ function buildPrompt({
   return JSON.stringify(
     {
       task: [
-        "Create Japanese TTS emotion-tag text for the target Blue Archive story lines.",
+        "Create faithful Japanese TTS scripts using the active voice profile for the target Blue Archive story lines.",
       ].join(" "),
       reviewerGuidance: String(guidance).trim() || undefined,
       story: {
@@ -454,21 +464,7 @@ function buildPrompt({
         translator: story.translator || "",
       },
       styleGuide: {
-        textJpVoice: [
-          "Original Japanese with inserted [tag] voice/emotion directions only.",
-          "Keep Japanese wording intact. Use expressive but controlled tags.",
-          "Place tags where the delivery changes, including mid-line when useful.",
-        ].join(" "),
-        tagDensity: [
-          "Use at most one primary emotion for each sentence or phrase.",
-          "Use multiple tags in one line only for genuine emotion transitions.",
-          "Titles, places, and neutral narration usually get no tags.",
-        ].join(" "),
-        tagVocabulary: [
-          "Prefer an exact tag from voiceTagExamples.",
-          "If none fits, a concise free-form English emotional-state cue is allowed.",
-          "Never describe sound effects, vocal actions, pauses, volume, pitch, ambience, or delivery mechanics.",
-        ].join(" "),
+        ...voiceScriptStyleGuide(voiceProfile),
         voiceTagExamples,
       },
       characters,
@@ -490,7 +486,7 @@ function buildPrompt({
           "Return one item for every targetLines entry, same index values, no extra or missing lines.",
         itemShape: {
           index: "number",
-          TextJpVoice: "Japanese source text with bracket emotion tags",
+          TextJpVoice: "Complete Japanese source words with profile-supported voice cues",
         },
       },
     },
@@ -528,11 +524,13 @@ function parseJsonResponse(text) {
   return JSON.parse(unwrapped);
 }
 
-function validateBatchResponse(parsed, batch) {
+function validateBatchResponse(parsed, batch, profile) {
   if (!parsed || !Array.isArray(parsed.items)) {
     throw new Error("Response must be an object with an items array");
   }
 
+  if (parsed.items.length !== batch.length) throw new Error("Return exactly one result per target index");
+  const sourceByIndex = new Map(batch.map(unit => [unit.index, unit.textJp]));
   const expected = new Set(batch.map(unit => unit.index));
   const actual = new Set(parsed.items.map(item => item.index));
   for (const index of expected) {
@@ -553,6 +551,7 @@ function validateBatchResponse(parsed, batch) {
     if (item.TextJpVoice === undefined || item.TextJpVoice === null) {
       throw new Error(`Missing TextJpVoice for index ${item.index}`);
     }
+    item.TextJpVoice = normalizeGeneratedVoiceScript(item.TextJpVoice, sourceByIndex.get(item.index), profile);
     const forbiddenTags = findForbiddenVoiceTags(item.TextJpVoice);
     if (forbiddenTags.length) {
       throw new Error(
@@ -578,13 +577,13 @@ async function generateBatch(
     : prompt;
 
   const response = await generateStructuredResponse(ai, {
-    model: args.model, prompt: contents, instructions: systemInstruction,
+    model: args.model, prompt: contents, instructions: `${systemInstruction}\nActive voice profile:\n${JSON.stringify(voiceScriptStyleGuide(args.voiceProfile))}`,
     schema: responseSchema,
   });
 
   const responseText = extractResponseText(response);
   const parsed = parseJsonResponse(responseText);
-  return validateBatchResponse(parsed, batch);
+  return validateBatchResponse(parsed, batch, args.voiceProfile);
 }
 
 async function resolveCharacterRoster(textUnits) {
@@ -653,6 +652,8 @@ async function main() {
     outputPath,
     model: args.model,
     transport: "responses",
+    voiceProfile: args.voiceProfile,
+    voiceScriptRulesVersion,
     baseUrl: process.env.CPA_API_URL || "(missing)",
     totalTextUnits: textUnits.length,
     targetUnits: targets.length,
@@ -696,6 +697,7 @@ async function main() {
       batch,
       context,
       guidance: args.guidance,
+      voiceProfile: args.voiceProfile,
     });
 
     let items;

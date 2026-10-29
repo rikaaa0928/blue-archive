@@ -1,4 +1,5 @@
 import { enterVoiceOutput, withVoiceOutput, hasVoiceOutputContext, runVoiceOutputOperations } from "./lib/voice-outputs.mjs";
+import { voiceScriptProfile, voiceScriptRulesVersion } from "../../create-story/voice-script-rules.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -263,6 +264,8 @@ function productionVoiceScriptGenerate(workspace, params, jobDirectory) {
   const output = temporaryStoryPath(jobDirectory, "production-voice-script-output");
   const story = productionInputStory(workspace.id, { includeCn: false, includeScript: false });
   const production = getProduction(workspace.id, { includeStory: false, includeHistory: false });
+  const profile = voiceScriptProfile(params.voiceProfile ||
+    (production.voiceOutput.providers.includes("gufo") ? "drama-3" : "standard"));
   const pendingBaselineIndices = new Set(
     production.base.baseline?.missingVoiceScriptIndices ?? [],
   );
@@ -277,6 +280,7 @@ function productionVoiceScriptGenerate(workspace, params, jobDirectory) {
     "--output", output,
     "--force",
     "--no-apply-overrides",
+    "--voice-profile", profile,
   ];
   if (generationIndices.length) args.push("--indices", generationIndices.join(","));
   if (params.model) args.push("--model", String(params.model));
@@ -296,9 +300,12 @@ function productionVoiceScriptGenerate(workspace, params, jobDirectory) {
   }, {
     model: params.model || process.env.GEMINI_MODEL || "gemini-3.7-flash",
     guidance: params.guidance,
+    voiceProfile: profile,
+    voiceScriptRulesVersion,
   });
   return {
     stage: "production-voice-script-generate",
+    voiceProfile: profile,
     changedRows: changes.length,
   };
 }

@@ -118,7 +118,7 @@ test("replaces a changed character reference before creating new TTS tasks", asy
     assert.equal(calls[2].body.get("reference_text"), "今年もよろしくね。先生と一緒で嬉しいです");
     assert.equal(updated.referenceId, "new-reference");
     assert.equal(updated.uploadedFingerprint, reference.audioFingerprint);
-    const line = { index: 7, speaker: "아로나", characterName: "阿罗娜", text: "[happy]こんにちは！\n先生" };
+    const line = { index: 7, speaker: "아로나", characterName: "阿罗娜", text: "[happy]こんにちは！\n<soft>先生</soft>" };
     globalThis.fetch = async (_url, options) => {
       calls.push({ method: options.method || "GET", body: options.body });
       return Response.json({ code: 200, data: { taskId: "new-task", status: "PENDING" } });
