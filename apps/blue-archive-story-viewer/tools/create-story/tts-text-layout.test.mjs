@@ -12,6 +12,7 @@ test("inserts a period at unpunctuated reference boundaries including blank line
   assert.equal(mergeTtsLineBreaks("你好\r\n  很高兴见到你"), "你好。很高兴见到你");
   assert.equal(mergeTtsLineBreaks("Hello\n\nGood morning"), "Hello. Good morning");
   assert.equal(mergeTtsLineBreaks("「よろしく」\nこんにちは"), "「よろしく」。こんにちは");
+  assert.equal(mergeTtsLineBreaks("Trick or Treat～\n先生と一緒です"), "Trick or Treat～。先生と一緒です");
 });
 
 test("preserves existing punctuation and does not punctuate a standalone direction", () => {

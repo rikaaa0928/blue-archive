@@ -1,7 +1,7 @@
 const lineBreak = /\r\n?|\n|\u2028|\u2029/u;
 const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const cueOnly = /^(?:\[[^\[\]]+\]\s*)+$/u;
-const endingPunctuation = /[。．.!?！？,，、;；:：…⋯〜～—–-]$/u;
+const endingPunctuation = /[。．.!?！？,，、;；:：…⋯—–-]$/u;
 
 // This changes request formatting only; subtitles and authored scripts retain
 // their original layout. Missing punctuation must not fuse reference phrases.
