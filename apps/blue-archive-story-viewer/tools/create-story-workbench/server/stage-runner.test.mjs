@@ -46,6 +46,8 @@ test('forwards a selected GUFO provider and endpoint without changing default Ze
   const { ttsProviderArguments } = await import('./stage-runner.mjs');
   assert.deepEqual(ttsProviderArguments({ ttsProvider: 'gufo', gufoUrl: 'http://127.0.0.1:8080/v1', gufoModel: 'fish-drama-3' }), ['--tts-provider','gufo','--tts-base-url','http://127.0.0.1:8080/v1','--model','fish-drama-3']);
   assert.deepEqual(ttsProviderArguments({ ttsProvider: 'zerotts', gufoModel: 'ignored' }), ['--tts-provider','zerotts']);
+  assert.deepEqual(ttsProviderArguments({ ttsProvider: 'gufo', gufoSeed: 1062742131 }), ['--tts-provider','gufo','--seed','1062742131']);
+  assert.throws(() => ttsProviderArguments({ ttsProvider: 'gufo', gufoSeed: -1 }), /seed must be/);
   assert.deepEqual(ttsProviderArguments({}, { provider: 'gufo', ttsBaseUrl: 'http://saved.test/v1', model: 'saved-model' }), ['--tts-provider','gufo','--tts-base-url','http://saved.test/v1','--model','saved-model']);
   assert.throws(() => ttsProviderArguments({ ttsProvider: 'unknown' }), /Unsupported/);
   assert.throws(() => ttsProviderArguments({ ttsProvider: 'gufo', gufoUrl: 'file:///tmp/test' }), /HTTP/);

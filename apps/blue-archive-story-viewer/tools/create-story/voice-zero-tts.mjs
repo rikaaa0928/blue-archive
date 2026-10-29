@@ -103,7 +103,8 @@ Options:
   --model <model>           TTS model (GUFO default: fish-drama-3), default: ${defaultModel}
   --tts-base-url <url>      ZeroTTS base url, default: ${defaultTtsBaseUrl}
   --chunk-length <n>        ZeroTTS chunkLength, default: 300
-  --temperature <n>         temperature, default: GUFO 0.6 / ZeroTTS 0.8
+  --temperature <n>         temperature, default: GUFO 1.0 / ZeroTTS 0.8
+  --seed <uint32>           optional GUFO seed for repeatable sampling
   --poll-interval <n>       seconds between task polls, default: 8
   --poll-timeout <n>        max seconds for --stage all/--stage poll, default: 1800
   --limit <n>               process at most n story voice lines
@@ -155,6 +156,7 @@ export function parseArgs(argv) {
     ttsBaseUrl: "",
     chunkLength: 300,
     temperature: undefined,
+    seed: undefined,
     pollInterval: 8,
     pollTimeout: 1800,
     limit: 0,
@@ -217,6 +219,10 @@ export function parseArgs(argv) {
         break;
       case "--chunk-length":
         args.chunkLength = positiveInteger(readOptionValue(argv, ++index, arg), arg);
+        break;
+      case "--seed":
+        args.seed = numberValue(readOptionValue(argv, ++index, arg), arg);
+        if (!Number.isInteger(args.seed) || args.seed < 0 || args.seed > 0xffffffff) throw new Error("--seed must be a uint32");
         break;
       case "--temperature":
         args.temperature = numberValue(readOptionValue(argv, ++index, arg), arg);
@@ -292,7 +298,7 @@ export function parseArgs(argv) {
     throw new Error(`Unexpected positional arguments: ${positional.slice(1).join(" ")}`);
   }
   if (!["zerotts", "gufo"].includes(args.provider)) throw new Error("--tts-provider must be zerotts or gufo");
-  args.temperature ??= args.provider === "gufo" ? 0.6 : 0.8;
+  args.temperature ??= args.provider === "gufo" ? 1.0 : 0.8;
   args.model ||= args.provider === "gufo" ? process.env.GUFO_TTS_MODEL || "fish-drama-3" : process.env.ZERO_TTS_MODEL || defaultModel;
   args.ttsBaseUrl ||= args.provider === "gufo" ? process.env.GUFO_API_URL || "http://192.168.0.121:8080/v1" : process.env.ZERO_TTS_BASE_URL || defaultTtsBaseUrl;
   return args;
@@ -1315,7 +1321,8 @@ export async function createTask(args, line, reference, task) {
 function createGufoTask(args, line, reference, task) {
   const synthesis = {
     baseUrl: args.ttsBaseUrl, model: args.model, temperature: args.temperature,
-    seed: args.force ? crypto.randomInt(0, 0x100000000) : task?.synthesis?.seed,
+    topP: 0.9, topK: 30,
+    seed: args.seed ?? (args.force ? crypto.randomInt(0, 0x100000000) : task?.synthesis?.seed),
     voice: reference.presetReference ? process.env.GUFO_NPC_VOICE || "default" : "voice-clone",
     referenceAudioPath: reference.presetReference ? undefined : reference.audioPath,
     referenceText: reference.presetReference ? undefined : reference.referenceText,

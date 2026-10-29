@@ -766,6 +766,10 @@ export function ttsProviderArguments(params = {}, manifest = {}) {
       args.push("--tts-base-url", String(gufoUrl));
     }
     if (gufoModel) args.push("--model", String(gufoModel));
+    if (params.gufoSeed !== undefined) {
+      if (!Number.isInteger(params.gufoSeed) || params.gufoSeed < 0 || params.gufoSeed > 0xffffffff) throw new Error("GUFO seed must be a uint32");
+      args.push("--seed", String(params.gufoSeed));
+    }
   }
   return args;
 }

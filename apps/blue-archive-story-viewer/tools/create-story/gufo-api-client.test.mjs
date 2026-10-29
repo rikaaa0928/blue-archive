@@ -8,7 +8,7 @@ test('GUFO URL supports root and /v1 addresses without duplicate version prefixe
   assert.equal(gufoSpeechUrl('http://example.test:8080'), 'http://example.test:8080/v1/audio/speech');
   assert.equal(gufoSpeechUrl('http://example.test/v1/'), 'http://example.test/v1/audio/speech');
   assert.equal(parseArgs(['1', '--tts-provider', 'gufo']).model, 'fish-drama-3');
-  assert.equal(parseArgs(['1', '--tts-provider', 'gufo']).temperature, 0.6);
+  assert.equal(parseArgs(['1', '--tts-provider', 'gufo']).temperature, 1.0);
   assert.equal(parseArgs(['1', '--tts-provider', 'zerotts']).temperature, 0.8);
   assert.equal(parseArgs(['1', '--temperature', '0.4', '--tts-provider', 'gufo']).temperature, 0.4);
   assert.equal(parseArgs(['1']).provider, process.env.STORY_TTS_PROVIDER || 'zerotts');
@@ -27,7 +27,9 @@ test('GUFO clone requests use base64 reference WAV, bearer auth and a binary WAV
   assert.equal(seen.body.voice, 'voice-clone');
   assert.equal(seen.body.response_format, 'wav');
   assert.equal(seen.body.input, '[happy]先生！');
-  assert.equal(seen.body.temperature, 0.6);
+  assert.equal(seen.body.temperature, 1.0);
+  assert.equal(seen.body.top_p, 0.9);
+  assert.equal(seen.body.top_k, 30);
 });
 test('rejects GUFO HTTP failures and malformed audio instead of saving it as speech', async () => {
   const options = { baseUrl: 'http://gufo.test', model: 'fish-drama-3', text: 'test' };
@@ -51,8 +53,14 @@ test('GUFO tasks are isolated from ZeroTTS IDs and reuse only matching synthesis
   assert.equal(task.provider, 'gufo');
   assert.match(task.taskId, /^gufo-/);
   assert.equal(task.status, 'PENDING');
+  assert.equal(task.synthesis.topP, 0.9);
+  assert.equal(task.synthesis.topK, 30);
   assert.equal(await createTask(args, line, ref, task), task);
   assert.notEqual((await createTask({ ...args, model: 'other-model' }, line, ref, task)).taskId, task.taskId);
+  const pinned = await createTask({ ...args, force: true, seed: 1062742131 }, line, ref, task);
+  assert.equal(pinned.synthesis.seed, 1062742131);
+  assert.equal(parseArgs(['1', '--tts-provider', 'gufo', '--seed', '0']).seed, 0);
+  assert.throws(() => parseArgs(['1', '--seed', '4294967296']), /seed must be/);
   const regenerated = await createTask({ ...args, force: true }, line, ref, task);
   assert.ok(Number.isInteger(regenerated.synthesis.seed));
   assert.notEqual(regenerated.generationFingerprint, task.generationFingerprint);
