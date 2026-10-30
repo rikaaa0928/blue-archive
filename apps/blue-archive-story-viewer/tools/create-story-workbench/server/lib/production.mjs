@@ -1,3 +1,4 @@
+import { readVoiceVolumes } from "./voice-volume.mjs";
 import { scopeVoiceOutputPaths, saveVoiceOutputSelection, withVoiceOutput, hasVoiceOutputContext } from "./voice-outputs.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -420,6 +421,8 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
   const ttsManifest = readJson(paths.ttsManifest, null);
   const ttsState = readJson(paths.ttsState, null);
   const ttsOutputStory = readJson(paths.ttsOutputStory, null);
+  const volume = readVoiceVolumes(paths, ttsManifest || {});
+  if (volume.digest || assemblyManifest?.inputs?.voiceVolume) currentInputs.voiceVolume = volume.digest;
   const skippedIndices = new Set(effectiveSkippedIndices);
   const ttsTasks = Object.entries(ttsManifest?.tasks ?? {})
     .filter(([index]) => !skippedIndices.has(Number(index))).map(([, task]) => task);
@@ -445,7 +448,7 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
   const recording = readJson(paths.recording, null);
   const eventIndex = readJson(paths.eventIndex, null);
   const recordingCurrent = Boolean(
-    recording?.assemblyDigest === assemblyManifest?.storyDigest &&
+    assemblyCurrent && recording?.assemblyDigest === assemblyManifest?.storyDigest &&
     recording?.branchDigest === jsonDigest(branchDecisions) &&
     recording?.validation?.ffprobe === true &&
     (recording?.validation?.fullDecode === true || recording?.validation?.metadataOnly === true) &&
@@ -1035,9 +1038,11 @@ export function buildProductionStory(identityOrId) {
   mergeRowsIntoStory(story, cn.rows, "TextCn");
   mergeRowsIntoStory(story, script.rows, "TextJpVoice");
   const voiceStory = readJson(paths.ttsOutputStory);
+  const voiceManifest = readJson(paths.ttsManifest, { tasks: {} });
+  const volume = readVoiceVolumes(paths, voiceManifest);
   story.content.forEach((unit, index) => {
     unit.VoiceJp = String(voiceStory.content?.[index]?.VoiceJp ?? "");
-    unit.VoiceJpGainDb = Number(voiceStory.content?.[index]?.VoiceJpGainDb || 0);
+    unit.VoiceJpGainDb = volume.gain(voiceManifest.tasks?.[String(index)], Number(voiceStory.content?.[index]?.VoiceJpGainDb || 0)).gainDb;
   });
   const skipped = new Set(production.voice.script.effectiveSkippedIndices);
   story.content.forEach((unit, index) => {
@@ -1052,6 +1057,7 @@ export function buildProductionStory(identityOrId) {
     script: production.voice.script.digest,
     skipped: jsonDigest(production.voice.script.effectiveSkippedIndices),
     voice: readJson(paths.ttsState).storyDigest,
+    ...(volume.digest ? { voiceVolume: volume.digest } : {}),
   };
   fs.mkdirSync(paths.assemblyRoot, { recursive: true });
   writeJsonAtomic(paths.assemblyStory, story);

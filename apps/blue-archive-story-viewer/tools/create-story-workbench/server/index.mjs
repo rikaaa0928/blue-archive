@@ -1,3 +1,4 @@
+import { readVoiceVolumes, saveVoiceVolume } from "./lib/voice-volume.mjs";
 import { withVoiceOutput } from "./lib/voice-outputs.mjs";
 import http from "node:http";
 import fs from "node:fs";
@@ -461,6 +462,7 @@ async function handleApi(request, response, parsedUrl) {
     const manifest = readJson(paths.ttsManifest, { tasks: {} });
     const story = productionInputStory(match[0], { includeCn: true, includeScript: true });
     const tasks = manifest.tasks ?? {};
+    const volumes = readVoiceVolumes(paths, manifest);
     const audioIndex = parsedUrl.searchParams.get("audio");
     if (audioIndex !== null) {
       if (!/^\d+$/u.test(audioIndex) || !production.voice.tts.current) {
@@ -483,6 +485,11 @@ async function handleApi(request, response, parsedUrl) {
     ])].sort((left, right) => left - right);
     sendJson(response, 200, {
       current: production.voice.tts.current,
+      volumeSpeakers: volumes.speakers.map(speaker => {
+        const task = Object.values(tasks).find(task => volumes.gain(task).speakerKey === speaker.key);
+        const gain = volumes.gain(task);
+        return { ...speaker, automaticGainDb: gain.automaticGainDb + gain.bakedGainDb, baked: Boolean(gain.bakedGainDb) };
+      }),
       lines: indices.map(index => {
         const task = tasks[String(index)] ?? null;
         const skippedLine = skipped.has(index);
@@ -497,12 +504,25 @@ async function handleApi(request, response, parsedUrl) {
           skipped: skippedLine,
           status: skippedLine ? "SKIPPED" : String(task?.status ?? "NOT_CREATED"),
           audioReady,
-          gainDb: Number(task?.playbackGainDb || 0),
+          ...volumes.gain(task),
           audioUrl: audioReady ? `${pathname}?voiceOutput=${paths.voiceProvider}&audio=${index}&token=${encodeURIComponent(String(task.downloadedTaskId || task.taskId || "audio"))}` : null,
           error: String(task?.errorMessage ?? ""),
         };
       }),
     });
+    return true;
+  }
+  match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/tts\/volume$/u);
+  if (request.method === "PATCH" && match) {
+    const body = await readBody(request);
+    if (listJobs(match[0]).some(job => job.status === "running")) throw new Error("请等待当前任务结束后再调整音量");
+    const production = getProduction(match[0], { includeStory: false, includeHistory: false });
+    const paths = productionPaths(match[0]);
+    saveVoiceVolume(paths, readJson(paths.ttsManifest, { tasks: {} }), body);
+    if (production.cn.ready && production.voice.script.ready && production.voice.tts.voiceStoryReady) {
+      buildProductionStory(match[0]);
+    }
+    sendJson(response, 200, { saved: true });
     return true;
   }
   match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/voice-outputs$/u);

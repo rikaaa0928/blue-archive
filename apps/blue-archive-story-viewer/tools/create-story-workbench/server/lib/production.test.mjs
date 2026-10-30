@@ -1,3 +1,4 @@
+import { saveVoiceVolume } from "./voice-volume.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -583,6 +584,25 @@ test("assembly carries source-audio gain from the voice output instead of the ba
     const artifact = JSON.parse(fs.readFileSync(assembled.paths.assemblyStory, "utf8"));
     assert.equal(artifact.content[0].VoiceJpGainDb, 6);
     assert.equal(artifact.content[1].VoiceJpGainDb, 0);
+    const manifestPath = getProduction(workspace.id).voice.tts.manifestPath;
+    const manifest = { tasks: { 0: { index: 0, speaker: "A", playbackGainDb: 6 } } };
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+    const paths = { root: current.paths.root };
+    saveVoiceVolume(paths, manifest, { scope: "speaker", speakerKey: "A", gainDb: 2 });
+    saveVoiceVolume(paths, manifest, { scope: "line", index: 0, gainDb: -1 });
+    assert.equal(getProduction(workspace.id).voice.tts.voiceStoryReady, true);
+    assert.equal(getProduction(workspace.id).assembly.current, false);
+    const adjusted = buildProductionStory(workspace.id);
+    assert.equal(adjusted.assembly.current, true);
+    assert.equal(JSON.parse(fs.readFileSync(adjusted.paths.assemblyStory)).content[0].VoiceJpGainDb, 7);
+    assert.equal(JSON.parse(fs.readFileSync(voicePath)).content[0].VoiceJpGainDb, 6);
+    saveVoiceVolume(paths, manifest, { scope: "speaker", speakerKey: "A", gainDb: 0 });
+    saveVoiceVolume(paths, manifest, { scope: "line", index: 0, gainDb: 0 });
+    assert.equal(getProduction(workspace.id).assembly.current, false);
+    const restored = buildProductionStory(workspace.id);
+    assert.equal(restored.assembly.current, true);
+    assert.equal(JSON.parse(fs.readFileSync(restored.paths.assemblyStory)).content[0].VoiceJpGainDb, 6);
+
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

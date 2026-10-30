@@ -287,6 +287,17 @@
           <button class="ghost" :disabled="!ttsProviders.length || busy" @click="mutate('/voice-outputs', 'PATCH', { providers: ttsProviders })">应用配音选择</button>
           <button class="primary" :disabled="!ttsProviders.length || !voicePrerequisitesReady || busy" @click="run('production-tts', ttsOptions())">增量生成并上传所选配音</button>
           <div class="voice-output-status"><span v-for="(output, provider) in production.voice.outputs" :key="provider" :class="['badge', output.tts.voiceStoryReady ? 'completed' : 'ready']">{{ provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}：{{ output.tts.completed }}/{{ output.tts.total }} 条 · {{ output.tts.voiceStoryReady ? '已上传' : '待生成或已过期' }} · {{ output.recording.current ? '视频已生成' : '视频待生成' }}</span></div>
+          <section v-if="volumeSpeakers.length" class="voice-volume-panel">
+            <h3>当前视频 · 角色全局音量</h3>
+            <p class="stage-description">保留自动计算的角色增益，再叠加角色微调与单句微调。调节后可直接试听；保存会更新播放和录制数据，无需重新合成或上传音频。恢复默认只清除手动微调。两种配音各自保存，团队合声独立调节整体音量。已生成的视频需要重新录制。</p>
+            <div v-for="speaker in volumeSpeakers" :key="`${speaker.provider}:${speaker.key}`" class="voice-volume-row">
+              <strong>{{ speaker.name }} <small>{{ speaker.provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}</small></strong>
+              <span>自动 {{ gainLabel(speaker.automaticGainDb) }}<small v-if="speaker.baked">（已写入旧音频）</small></span>
+              <label>角色微调 <input v-model.number="speaker.gainDb" type="number" min="-24" max="24" step="0.5" :disabled="busy || volumeSaving" :aria-label="`${speaker.name} ${speaker.provider} 角色微调 dB`" /> dB</label>
+              <button class="ghost small" :disabled="busy || volumeSaving" @click="saveVolume(speaker.provider, { scope: 'speaker', speakerKey: speaker.key, gainDb: speaker.gainDb })">保存</button>
+              <button class="ghost small" :disabled="busy || volumeSaving" @click="saveVolume(speaker.provider, { scope: 'speaker', speakerKey: speaker.key, gainDb: 0 })">恢复默认</button>
+            </div>
+          </section>
           <div v-if="ttsLines.length" class="tts-audio-list production-audio-list">
             <article v-for="line in ttsLines" :key="line.index" :class="{ skipped: line.skipped, failed: line.outputs.some(output => output.status === 'FAILED') }">
               <b class="tts-line-index">#{{ line.index }}</b>
@@ -295,8 +306,14 @@
                 <div v-for="output in line.outputs" :key="output.provider" class="tts-line-output">
                   <b>{{ output.provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}</b>
                   <span v-if="output.skipped" class="skip-pill">无语音</span>
-                  <VoiceAudio v-else-if="output.audioReady" :src="output.audioUrl" :gain-db="output.gainDb" :label="`${output.provider === 'gufo' ? 'GUFO' : 'ZeroTTS'} 第 ${line.index} 行试听`" />
+                  <VoiceAudio v-else-if="output.audioReady" :src="output.audioUrl" :gain-db="previewGain(output)" :label="`${output.provider === 'gufo' ? 'GUFO' : 'ZeroTTS'} 第 ${line.index} 行试听`" />
                   <span v-else class="badge ready">{{ output.status }}</span>
+                  <div v-if="output.audioReady" class="line-volume-controls">
+                    <label>单句微调 <input v-model.number="output.lineGainDb" type="number" min="-24" max="24" step="0.5" :disabled="busy || volumeSaving" :aria-label="`${output.provider} 第 ${line.index} 行微调 dB`" /> dB</label>
+                    <span>合计 {{ gainLabel(previewGain(output) + Number(output.bakedGainDb || 0)) }}<small v-if="output.bakedGainDb">（含旧音频内增益）</small></span>
+                    <button class="ghost small" :disabled="busy || volumeSaving" @click="saveVolume(output.provider, { scope: 'line', index: line.index, gainDb: output.lineGainDb })">保存</button>
+                    <button class="ghost small" :disabled="busy || volumeSaving" @click="saveVolume(output.provider, { scope: 'line', index: line.index, gainDb: 0 })">恢复</button>
+                  </div>
                   <em v-if="output.error">{{ output.error }}</em>
                 </div>
               </div>
@@ -413,6 +430,23 @@ const selectedCnRunId = ref(""); const selectedCnRun = ref(null); const cnRunLoa
 const selectedScriptRunId = ref(""); const selectedScriptRun = ref(null); const scriptRunLoading = ref(false);
 const cnEditNote = ref(""); const scriptEditNote = ref(""); const referenceOpen = ref(false);
 const ttsLines = ref([]);
+const volumeSpeakers = ref([]);
+const volumeSaving = ref(false);
+const gainLabel = value => `${Number(value) > 0 ? '+' : ''}${Number(value || 0).toFixed(1)} dB`;
+function previewGain(output) {
+  const speaker = volumeSpeakers.value.find(item => item.provider === output.provider && item.key === output.speakerKey);
+  return Number(output.automaticGainDb || 0) + Number(speaker?.gainDb || 0) + Number(output.lineGainDb || 0);
+}
+async function saveVolume(provider, patch) {
+  const gainDb = Number(patch.gainDb);
+  if (patch.gainDb === '' || !Number.isFinite(gainDb) || Math.abs(gainDb) > 24) { emit('error', new Error('音量微调范围为 -24 到 +24 dB')); return; }
+  volumeSaving.value = true;
+  try {
+    await api(`/tts/volume?voiceOutput=${encodeURIComponent(provider)}`, { method: 'PATCH', body: JSON.stringify({ ...patch, gainDb }) });
+    await load(); emit('changed');
+  } catch (cause) { emit('error', cause); }
+  finally { volumeSaving.value = false; }
+}
 const adaptiveFrames = ref(true);
 const encoderBackend = ref('webcodecs');
 const encoderQueue = ref(12);
@@ -446,6 +480,7 @@ async function loadTtsLines() {
   const results = await Promise.all(providers.map(async provider => ({
     provider, ...(await api(`/tts/lines?voiceOutput=${encodeURIComponent(provider)}`)),
   })));
+  volumeSpeakers.value = results.flatMap(result => (result.volumeSpeakers || []).map(speaker => ({ ...speaker, provider: result.provider })));
   const rows = new Map();
   for (const result of results) for (const line of result.lines) {
     if (!rows.has(line.index)) rows.set(line.index, { ...line, outputs: [] });
