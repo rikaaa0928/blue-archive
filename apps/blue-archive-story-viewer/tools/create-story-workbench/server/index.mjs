@@ -485,11 +485,7 @@ async function handleApi(request, response, parsedUrl) {
     ])].sort((left, right) => left - right);
     sendJson(response, 200, {
       current: production.voice.tts.current,
-      volumeSpeakers: volumes.speakers.map(speaker => {
-        const task = Object.values(tasks).find(task => volumes.gain(task).speakerKey === speaker.key);
-        const gain = volumes.gain(task);
-        return { ...speaker, automaticGainDb: gain.automaticGainDb + gain.bakedGainDb, baked: Boolean(gain.bakedGainDb) };
-      }),
+      volumeSpeakers: volumes.speakers,
       lines: indices.map(index => {
         const task = tasks[String(index)] ?? null;
         const skippedLine = skipped.has(index);

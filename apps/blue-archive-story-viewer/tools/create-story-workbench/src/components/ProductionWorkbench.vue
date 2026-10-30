@@ -292,7 +292,7 @@
             <p class="stage-description">保留自动计算的角色增益，再叠加角色微调与单句微调。调节后可直接试听；保存会更新播放和录制数据，无需重新合成或上传音频。恢复默认只清除手动微调。两种配音各自保存，团队合声独立调节整体音量。已生成的视频需要重新录制。</p>
             <div v-for="speaker in volumeSpeakers" :key="`${speaker.provider}:${speaker.key}`" class="voice-volume-row">
               <strong>{{ speaker.name }} <small>{{ speaker.provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}</small></strong>
-              <span>自动 {{ gainLabel(speaker.automaticGainDb) }}<small v-if="speaker.baked">（已写入旧音频）</small></span>
+              <span>自动 {{ speaker.calculated ? gainLabel(speaker.automaticGainDb) : "待计算" }}<small v-if="speaker.baked">（已写入旧音频）</small></span>
               <label>角色微调 <input v-model.number="speaker.gainDb" type="number" min="-24" max="24" step="0.5" :disabled="busy || volumeSaving" :aria-label="`${speaker.name} ${speaker.provider} 角色微调 dB`" /> dB</label>
               <button class="ghost small" :disabled="busy || volumeSaving" @click="saveVolume(speaker.provider, { scope: 'speaker', speakerKey: speaker.key, gainDb: speaker.gainDb })">保存</button>
               <button class="ghost small" :disabled="busy || volumeSaving" @click="saveVolume(speaker.provider, { scope: 'speaker', speakerKey: speaker.key, gainDb: 0 })">恢复默认</button>

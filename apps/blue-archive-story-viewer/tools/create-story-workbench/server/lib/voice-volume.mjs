@@ -42,9 +42,16 @@ export function readVoiceVolumes(paths, manifest = {}) {
       const lineGainDb = number(own(local.lines, String(task?.index)));
       return { automaticGainDb, bakedGainDb, speakerGainDb, lineGainDb, gainDb: automaticGainDb + speakerGainDb + lineGainDb, speakerKey: speaker.key, characterName: speaker.name };
     },
-    speakers: [...speakers.values()].map(speaker => ({
-      ...speaker, gainDb: number(own(local.speakers, speaker.key)?.gainDb),
-    })),
+    speakers: [...speakers.values()].map(speaker => {
+      const matches = Object.values(manifest.tasks || {}).filter(task => voiceVolumeSpeaker(task).key === speaker.key);
+      const measured = matches.find(task => Number.isFinite(task.playbackGainDb) || Number.isFinite(task.speakerNormalization?.gainDb));
+      const baked = measured?.playbackGainDb === undefined && Number.isFinite(measured?.speakerNormalization?.gainDb);
+      return {
+        ...speaker, gainDb: number(own(local.speakers, speaker.key)?.gainDb),
+        automaticGainDb: number(baked ? measured?.speakerNormalization?.gainDb : measured?.playbackGainDb),
+        calculated: Boolean(measured), baked,
+      };
+    }),
   };
 }
 

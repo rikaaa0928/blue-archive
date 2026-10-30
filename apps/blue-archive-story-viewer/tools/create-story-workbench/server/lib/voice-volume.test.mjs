@@ -59,3 +59,20 @@ test("collective casts have their own overall control without altering member mi
     assert.equal(task.members.A.playbackGainDb, 3);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+
+test("speaker summary uses an available measured line and distinguishes pending from a measured zero", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ba-volume-pending-"));
+  try {
+    const manifest = {tasks: {
+      0: {index: 0, speaker: "A", status: "PENDING"},
+      1: {index: 1, speaker: "A", playbackGainDb: -3},
+      2: {index: 2, speaker: "B", status: "FAILED"},
+      3: {index: 3, speaker: "C", playbackGainDb: 0},
+    }};
+    const speakers = readVoiceVolumes({root}, manifest).speakers;
+    assert.equal(speakers.find(x => x.key === "A").automaticGainDb, -3);
+    assert.equal(speakers.find(x => x.key === "B").calculated, false);
+    assert.equal(speakers.find(x => x.key === "C").calculated, true);
+  } finally { fs.rmSync(root, {recursive: true, force: true}); }
+});
