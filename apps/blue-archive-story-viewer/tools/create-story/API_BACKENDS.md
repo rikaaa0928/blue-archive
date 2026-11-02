@@ -100,3 +100,23 @@ CLI 的 `--voice-profile standard` 使用兼容情绪提示；`--voice-profile d
 试听区域支持当前视频的角色全局微调及单句微调，范围均为 `-24` 到 `+24 dB`。实际增益为自动增益 + 角色微调 + 单句微调；旧音频已烘焙的自动增益仅展示，不在播放时重复应用。角色微调作用于当前大版本、对应配音后端的所有该角色台词，不跨章节共用；团队合声有独立的整体微调，不修改成员比例。
 
 设置保存在对应配音产物根目录的 `voice-volume.json`，独立于自动响度结果和 TTS 清单，重新生成后继续保留。`PATCH /production/tts/volume?voiceOutput=gufo|zerotts` 接收 `{ scope: "speaker", speakerKey, gainDb }` 或 `{ scope: "line", index, gainDb }`；0 表示恢复该项默认值。保存不修改音频或上传状态，准备完成的当前配音会重新装配增益元数据，已有视频标记为需重新录制。运行任务期间禁止保存。
+
+## 团队发言成员建议
+
+说话人扫描对团队台词逐行推理，不把整篇 `일동` 绑定成同一个团队。同一行明确列出至少两位可解析角色、具有共同特写或相同表情指令且不处于选择分支时，标记为高置信度并预填成员；隐藏动作不作为共同发言证据。
+
+其余行结合前 12 / 后 8 行上下文，通过现有 Responses 客户端（`CPA_API_URL` / `CPA_API_KEY`、默认 `gemini-4-argon`）给出成员建议。候选限于上下文里可解析的角色，保留完整韩文稳定 key；模型建议始终需要人工判断，接口失败不阻断扫描。
+
+普通流程中建议均不生效，点击“保存判断”才确认；可填入建议、从下拉框追加成员或手动编辑。系列“一键完成（默认选择）”自动采用高置信度团队，其余例外继续使用 NPC 音色，保留建议供后续修改。重新扫描保留同一基线里已保存的说话人判断及参考音选择，不主动重生成语音或重录。
+
+GUFO 的 NPC 独立生成，使用与 ZeroTTS 当前 NPC 预设相同的原始参考素材，不复用 ZeroTTS 成品。配置文件默认为 `.local-files/tts/npc-reference.json`（可通过 `GUFO_NPC_REFERENCE_CONFIG` 指定），内容例如：
+
+```json
+{
+  "presetReferenceId": "voice_193_8jCd8isNspPy",
+  "audioPath": "npc-reference/reference.wav",
+  "referenceText": "参考音频中的准确原文"
+}
+```
+
+`audioPath` 相对于配置文件目录；预设 ID 必须与当前 ZeroTTS NPC 预设匹配。文件缺失、文本为空或预设不匹配时，在合成前报告明确错误。原始参考音及文本参与指纹计算，转换为 WAV 后随 GUFO 请求发送，NPC 音效仍只对独立生成的音频应用一次。

@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { defaultSpeakerResolution } from "../../create-story/collective-speaker-inference.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -128,7 +129,7 @@ function runAction(workspace, action, params, batchDirectory) {
   if (exitCode !== 0) throw new Error(`${action} failed; see ${logPath}`);
 }
 
-function runInlineAction(workspace, action) {
+export function runInlineAction(workspace, action) {
   if (action === "production-cn-approve") {
     approveCn(workspace.id, "", "批处理自动采用最新 LLM 结果");
     return true;
@@ -136,7 +137,10 @@ function runInlineAction(workspace, action) {
   if (action === "production-speakers-default-npc") {
     const production = getProduction(workspace.id, { includeStory: false, includeHistory: false });
     for (const item of production.voice.speakers.items.filter(item => item.requiresHuman && !item.resolution)) {
-      updateSpeakerResolution(workspace.id, item.stableKey, { type: "npc" }, "批处理按默认 NPC 处理未知身份");
+      const resolution = defaultSpeakerResolution(item);
+      if (!resolution) continue;
+      updateSpeakerResolution(workspace.id, item.stableKey, resolution, resolution.type === "collective"
+        ? "批处理默认选择：采用高置信度团队成员推理" : "批处理按默认 NPC 处理未知身份");
     }
     return true;
   }

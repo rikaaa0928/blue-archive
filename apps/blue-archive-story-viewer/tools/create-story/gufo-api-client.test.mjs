@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { gufoSpeechUrl, requestGufoSpeech } from './gufo-api-client.mjs';
 import { parseArgs, uploadReference, createTask } from './voice-zero-tts.mjs';
 
@@ -70,9 +71,9 @@ test('GUFO forwards an explicit regeneration seed and rejects invalid seeds befo
 });
 test('GUFO tasks are isolated from ZeroTTS IDs and reuse only matching synthesis settings', async () => {
   const args = { provider: 'gufo', model: 'fish-drama-3', ttsBaseUrl: 'http://gufo.test/v1', temperature: 0.8 };
-  const ref = await uploadReference(args, { speaker: '__anonymous_npc__', characterName: 'NPC', presetReference: true, referenceId: 'zero-voice' });
+  const ref = await uploadReference(args, { speaker: '테스트', characterName: '测试', audioPath: fileURLToPath(import.meta.url), referenceText: '先生。', audioFingerprint: 'a'.repeat(64) });
   assert.match(ref.referenceId, /^gufo:/);
-  const line = { kind: 'anonymous', index: 1, text: 'test', speaker: '__anonymous_npc__' };
+  const line = { index: 1, text: 'test', speaker: '테스트' };
   const task = await createTask(args, line, ref, { provider: 'zerotts', taskId: 'zero-task' });
   assert.equal(task.provider, 'gufo');
   assert.match(task.taskId, /^gufo-/);

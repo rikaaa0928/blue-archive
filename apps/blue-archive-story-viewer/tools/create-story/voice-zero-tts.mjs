@@ -1,3 +1,4 @@
+import { gufoNpcReference } from "./npc-reference.mjs";
 import { requestGufoSpeech } from "./gufo-api-client.mjs";
 import { mergeTtsLineBreaks, zeroTtsRequestText } from "./tts-text-layout.mjs";
 import { configuredPath, parseLocalJson, serializeLocalJson } from "./local-paths.mjs";
@@ -1178,9 +1179,10 @@ async function apiRequest(args, endpoint, options = {}) {
 
 export async function uploadReference(args, reference) {
   if (args.provider === "gufo") {
+    if (reference.presetReference) reference = gufoNpcReference(requireCharacterVoice({ ...args, ttsBaseUrl: process.env.ZERO_TTS_BASE_URL || defaultTtsBaseUrl }, reference));
     if (!reference.presetReference && (!reference.audioPath || !fs.existsSync(reference.audioPath))) throw new Error(`Missing GUFO reference audio for ${reference.speaker}`);
     if (!reference.presetReference && (!/^[a-f0-9]{64}$/u.test(reference.audioFingerprint || "") || !String(reference.referenceText || "").trim())) throw new Error(`Missing GUFO reference fingerprint or transcript for ${reference.speaker}`);
-    return { ...reference, provider: "gufo", referenceId: `gufo:${reference.presetReference ? process.env.GUFO_NPC_VOICE || "default" : reference.audioFingerprint}`, voiceStatus: "READY" };
+    return { ...reference, provider: "gufo", referenceId: `gufo:${reference.audioFingerprint}`, voiceStatus: "READY" };
   }
   return withCharacterVoiceLock(args, reference.characterName, () => uploadCurrentReference(args, reference));
 }
@@ -1326,9 +1328,9 @@ function createGufoTask(args, line, reference, task) {
     baseUrl: args.ttsBaseUrl, model: args.model, temperature: args.temperature,
     topP: 0.9, topK: 30,
     seed: args.seed ?? (args.force ? crypto.randomInt(0, 0x100000000) : task?.synthesis?.seed),
-    voice: reference.presetReference ? process.env.GUFO_NPC_VOICE || "default" : "voice-clone",
-    referenceAudioPath: reference.presetReference ? undefined : reference.audioPath,
-    referenceText: reference.presetReference ? undefined : mergeTtsLineBreaks(reference.referenceText),
+    voice: "voice-clone",
+    referenceAudioPath: reference.audioPath,
+    referenceText: mergeTtsLineBreaks(reference.referenceText),
   };
   const generationFingerprint = textHash(JSON.stringify({ ...synthesis, referenceAudioPath: undefined, reference: reference.audioFingerprint, text: mergeTtsLineBreaks(line.text), speaker: line.speaker }));
   if (!args.force && task?.provider === "gufo" && task.generationFingerprint === generationFingerprint && task.taskId) {
@@ -1545,7 +1547,7 @@ export async function pollSingleTask({ args, task, storyId }) {
     } catch (error) {
       task.status = "FAILED";
       task.errorMessage = error.message;
-      throw error;
+      throw new Error(`GUFO index ${task.index} (${task.taskId}): ${error.message}`, { cause: error });
     }
   }
   if (args.provider === "gufo") throw new Error("Existing ZeroTTS task requires --tts-provider zerotts; create GUFO tasks first");

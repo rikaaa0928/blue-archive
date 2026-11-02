@@ -138,3 +138,5 @@ h2 { margin-bottom: 0; font-size: 20px; }.eyebrow { margin-bottom: 5px; color: #
 .tts-line-output > em { max-width: 270px; color: #ae3e4e; font-size: 10px; font-style: normal; overflow-wrap: anywhere; }
 .production-audio-list article { grid-template-columns: 45px minmax(160px, 1fr) minmax(0, auto); }
 @media (max-width: 1150px) { .production-audio-list article { grid-template-columns: 45px minmax(0, 1fr); }.tts-line-outputs { grid-column: 2; } }
+
+.speaker-inference { margin: 10px 0; padding: 10px; border: 1px solid #cfe1e9; border-radius: 8px; background: #f4fbfd; font-size: 11px; line-height: 1.5; }.speaker-inference p { margin: 6px 0; overflow-wrap: anywhere; }.speaker-inference small { display: block; margin-top: 6px; color: #62798a; }

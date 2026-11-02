@@ -897,7 +897,16 @@ export function recordSpeakerScan(identityOrId, items, metadata = {}) {
   const paths = ensureProduction(identityOrId);
   const state = readState(paths);
   const scannedAt = nowIso();
-  const normalizedItems = (items ?? []).map(item => ({ ...item }));
+  const previous = readJson(paths.speakers, null);
+  const previousByKey = new Map(previous?.sourceDigest === state.base.digest
+    ? (previous.items ?? []).map(item => [item.stableKey, item]) : []);
+  const normalizedItems = (items ?? []).map(item => {
+    const saved = previousByKey.get(item.stableKey);
+    // A new inference is a draft. An explicitly saved choice survives rescans.
+    return saved?.resolution && saved.resolvedAt && saved.sourceSpeaker === item.sourceSpeaker
+      ? { ...item, resolution: saved.resolution, resolvedAt: saved.resolvedAt }
+      : { ...item };
+  });
   const artifact = {
     schemaVersion,
     sourceDigest: state.base.digest,

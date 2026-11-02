@@ -1,5 +1,6 @@
 import { enterVoiceOutput, withVoiceOutput, hasVoiceOutputContext, runVoiceOutputOperations } from "./lib/voice-outputs.mjs";
 import { voiceScriptProfile, voiceScriptRulesVersion } from "../../create-story/voice-script-rules.mjs";
+import { inferCollectiveSpeakers } from "../../create-story/collective-speaker-inference.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -585,10 +586,14 @@ async function voiceCatalog(workspace) {
   return { stage: "voice-catalog", ...result };
 }
 
-async function productionSpeakerScan(workspace) {
+export async function productionSpeakerScan(workspace) {
   const story = productionInputStory(workspace.id, { includeCn: false, includeScript: false });
   const availability = await scanVoiceAvailability(story, { skipVoiced: true });
   const availabilityByKey = new Map(availability.map(item => [item.stableKey, item]));
+  const nameByKey = playerCharacterNameByKey();
+  const inferences = await inferCollectiveSpeakers(story, {
+    resolveCharacterName: key => availabilityByKey.get(key)?.characterName || nameByKey(key),
+  });
   const storyIndicesBySpeaker = new Map();
   story.content.forEach((unit, storyIndex) => {
     if (String(unit.VoiceJp ?? "").trim()) return;
@@ -629,6 +634,7 @@ async function productionSpeakerScan(workspace) {
           ? "unknown-speaker"
           : "collective-speaker",
         resolution: null,
+        ...(inferences.has(storyIndex) ? { inference: inferences.get(storyIndex) } : {}),
       });
       return;
     }

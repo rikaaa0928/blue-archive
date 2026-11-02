@@ -1,3 +1,4 @@
+import { runInlineAction } from "../batch-runner.mjs";
 import { saveVoiceVolume } from "./voice-volume.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -614,4 +615,33 @@ test("recording defaults preserve valid choices and legacy metadata while fillin
   });
   assert.deepEqual(stored.defaultSelectionGroups, { 0: 2, 10: 99 });
   assert.deepEqual(resolveRecordingBranches(stored, []), stored);
+});
+
+
+test("collective inference stays pending until saved; batch defaults and rescans preserve choices", () => {
+  const identity = { type: "other", storyId: "999999999921" };
+  const root = workspaceDirectory(identity);
+  fs.rmSync(root, { recursive: true, force: true });
+  try {
+    const workspace = ensureWorkspace(identity);
+    initializeProduction(workspace.id, story(), { source: "test" });
+    const items = ["high", "medium", "low"].map((confidence, index) => ({
+      stableKey: `line:${index}`, sourceSpeaker: "일동", storyIndices: [index],
+      requiresHuman: true, reason: "collective-speaker", resolution: null,
+      inference: { confidence, members: confidence === "low" ? [] : ["요시미", "나츠"], reason: "test" },
+    }));
+    recordSpeakerScan(workspace.id, items);
+    assert.equal(getProduction(workspace.id).voice.speakers.unresolvedCount, 3);
+    assert.ok(getProduction(workspace.id).voice.speakers.items.every(item => item.resolution === null));
+    runInlineAction(workspace, "production-speakers-default-npc");
+    let saved = getProduction(workspace.id).voice.speakers;
+    assert.equal(saved.ready, true);
+    assert.deepEqual(saved.items.map(item => item.resolution.type), ["collective", "npc", "npc"]);
+    assert.equal(saved.items[1].inference.confidence, "medium");
+    updateSpeakerResolution(workspace.id, "line:0", { type: "silent" }, "manual override");
+    recordSpeakerScan(workspace.id, items);
+    saved = getProduction(workspace.id).voice.speakers;
+    assert.deepEqual(saved.items.map(item => item.resolution.type), ["silent", "npc", "npc"]);
+    assert.deepEqual(saved.items[1].inference.members, ["요시미", "나츠"]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

@@ -187,6 +187,14 @@
                     <p>{{ row.TextCn || '（无简中显示文本）' }}</p>
                   </div>
                 </div>
+                <div v-if="item.inference && item.reason === 'collective-speaker'" class="speaker-inference">
+                  <b>{{ item.resolution ? '成员推理 · 已有保存的判断' : item.inference.confidence === 'high' ? '高置信度 · 已预填成员，等待确认' : '成员建议 · 需要人工确认' }}</b>
+                  <p>{{ item.inference.reason }}</p>
+                  <p v-if="item.inference.members?.length">建议成员：{{ item.inference.members.map(speakerMemberLabel).join('、') }}</p>
+                  <p v-else>可核对的场景角色：{{ item.inference.candidates?.map(speakerMemberLabel).join('、') || '暂无明确候选，请手动选择' }}</p>
+                  <button v-if="item.inference.members?.length" class="ghost small" @click="useSpeakerSuggestion(item)">填入建议成员</button>
+                  <small>{{ item.resolution ? '已有保存的判断；填入建议后仍需保存才生效。' : '保存判断后生效；一键完成采用高置信度团队，其余默认使用 NPC 音色。' }}</small>
+                </div>
                 <div class="speaker-resolution-fields">
                   <select v-model="speakerDraft[item.stableKey].type">
                     <option value="character">映射到角色</option><option value="npc">使用预制 NPC 音色</option><option value="silent">暂不配音（声音留空）</option><option v-if="item.reason === 'collective-speaker'" value="collective">团体发言成员</option>
@@ -196,6 +204,10 @@
                     <option v-for="character in speakerCharacterOptions" :key="character.stableKey" :value="character.stableKey">{{ character.characterName }} · {{ character.stableKey }}</option>
                   </select>
                   <input v-if="speakerDraft[item.stableKey].type === 'character'" v-model.trim="speakerDraft[item.stableKey].characterName" placeholder="中文名" />
+                  <select v-if="speakerDraft[item.stableKey].type === 'collective'" :value="''" @change="addCollectiveMember(item, $event.target.value); $event.target.value = ''">
+                    <option value="">添加团队成员…</option>
+                    <option v-for="character in speakerCharacterOptions" :key="character.stableKey" :value="character.stableKey">{{ character.characterName }} · {{ character.stableKey }}</option>
+                  </select>
                   <input v-if="speakerDraft[item.stableKey].type === 'collective'" v-model.trim="speakerDraft[item.stableKey].membersText" placeholder="韩文稳定 key，逗号分隔" />
                   <small v-if="speakerDraft[item.stableKey].type === 'silent'">该角色相关台词不准备参考音、不生成语音；画面、字幕和配音稿保留，可随时恢复角色映射。</small>
                   <button class="primary small" @click="saveSpeaker(item)">保存判断</button>
@@ -494,9 +506,9 @@ async function loadTtsLines() {
   }));
 }
 async function loadSpeakerContextStory() { if (speakerContextStory.value) return; speakerContextStory.value = (await api("/context-story")).story; }
-function syncDrafts() { if (!production.value) return; cnDraft.value = Object.fromEntries(production.value.story.map(row => [row.index, row.TextCn])); scriptDraft.value = Object.fromEntries(production.value.story.map(row => [row.index, row.TextJpVoice])); speakerDraft.value = Object.fromEntries(production.value.voice.speakers.items.map(item => [item.stableKey, { type: item.resolution?.type || (item.reason === "collective-speaker" ? "collective" : "character"), stableKey: item.resolution?.stableKey || "", characterName: item.resolution?.characterName || "", membersText: (item.resolution?.members || []).join(", ") }])); const first = humanSpeakers.value[0]; if (first && !activeSpeakerKey.value) { activeSpeakerKey.value = first.stableKey; activeSpeakerIndex.value = speakerIndices(first)[0] ?? null; speakerOccurrenceSelection.value[first.stableKey] = activeSpeakerIndex.value; } }
+function syncDrafts() { if (!production.value) return; cnDraft.value = Object.fromEntries(production.value.story.map(row => [row.index, row.TextCn])); scriptDraft.value = Object.fromEntries(production.value.story.map(row => [row.index, row.TextJpVoice])); speakerDraft.value = Object.fromEntries(production.value.voice.speakers.items.map(item => [item.stableKey, { type: item.resolution?.type || (item.reason === "collective-speaker" ? "collective" : "character"), stableKey: item.resolution?.stableKey || "", characterName: item.resolution?.characterName || "", membersText: (item.resolution?.members || (item.inference?.confidence === "high" ? item.inference.members : []) || []).join(", ") }])); const first = humanSpeakers.value[0]; if (first && !activeSpeakerKey.value) { activeSpeakerKey.value = first.stableKey; activeSpeakerIndex.value = speakerIndices(first)[0] ?? null; speakerOccurrenceSelection.value[first.stableKey] = activeSpeakerIndex.value; } }
 function run(action, params = {}) { emit("run", action, params); }
-function rescanSpeakers() { if (!window.confirm("重新扫描会覆盖当前人工说话人判断；不会自动重跑参考音或 TTS。确认继续？")) return; run("production-speaker-scan"); }
+function rescanSpeakers() { if (!window.confirm("重新扫描会更新成员建议并保留已保存的说话人判断；不会自动重跑参考音或 TTS。确认继续？")) return; run("production-speaker-scan"); }
 function persistModel(target, storageKey, defaultModel = "gemini-3.7-flash") { if (!target.value) target.value = defaultModel; localStorage.setItem(storageKey, target.value); return target.value; }
 async function mutate(suffix, method, body) { try { await api(suffix, { method, body: JSON.stringify(body) }); await load(); emit("changed"); } catch (cause) { emit("error", cause); } }
 function generateCn() { const model = persistModel(cnModel, "story-workbench-cn-llm-model", "gemini-4-argon"); run("production-cn-generate", { model, guidance: cnGuidance.value, refreshCache: Boolean(production.value.cn.generationCount) }); }
@@ -572,6 +584,9 @@ watch(referenceSpeakers, speakers => {
 function fillSpeakerCharacterName(item) { const draft = speakerDraft.value[item.stableKey]; if (!draft || draft.type !== "character") return; const known = speakerCharacterOptions.value.find(candidate => candidate.stableKey === draft.stableKey); if (known) draft.characterName = known.characterName; }
 async function copyText(value) { const textarea = document.createElement("textarea"); textarea.value = value; textarea.style.position = "fixed"; textarea.style.opacity = "0"; document.body.appendChild(textarea); textarea.select(); const copied = document.execCommand("copy"); textarea.remove(); if (copied) return; if (navigator.clipboard) { await navigator.clipboard.writeText(value); return; } throw new Error("无法复制韩文稳定 key，请手动选择文本复制"); }
 async function copySpeakerKey(stableKey) { try { await copyText(stableKey); copiedSpeakerKey.value = stableKey; window.clearTimeout(copiedSpeakerKeyTimer); copiedSpeakerKeyTimer = window.setTimeout(() => { if (copiedSpeakerKey.value === stableKey) copiedSpeakerKey.value = ""; }, 1600); } catch (cause) { emit("error", cause); } }
+function speakerMemberLabel(key) { const character = speakerCharacterOptions.value.find(item => item.stableKey === key); return character ? `${character.characterName} (${key})` : key; }
+function addCollectiveMember(item, key) { if (!key) return; const draft = speakerDraft.value[item.stableKey]; draft.membersText = [...new Set([...parseCollectiveMemberKeys(draft.membersText), key])].join(", "); }
+function useSpeakerSuggestion(item) { speakerDraft.value[item.stableKey] = { ...speakerDraft.value[item.stableKey], type: "collective", membersText: (item.inference?.members || []).join(", ") }; }
 function saveSpeaker(item) { fillSpeakerCharacterName(item); const draft = speakerDraft.value[item.stableKey]; const resolution = draft.type === "collective" ? { type: "collective", members: parseCollectiveMemberKeys(draft.membersText) } : draft; mutate(`/speakers/${encodeURIComponent(item.stableKey)}`, "PATCH", { resolution, note: "人工确认说话人例外" }); }
 function toggleBatchSpeaker(stableKey, checked) { const next = new Set(speakerBatchSelection.value); if (checked) next.add(stableKey); else next.delete(stableKey); speakerBatchSelection.value = next; }
 function toggleAllHumanSpeakers(checked) { speakerBatchSelection.value = checked ? new Set(humanSpeakers.value.map(item => item.stableKey)) : new Set(); }
