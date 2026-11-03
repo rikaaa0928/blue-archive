@@ -249,11 +249,10 @@ function loadPlayerTablesMap() {
   };
 }
 
-export function scanStoryBaseAssets(story) {
+export function scanStoryBaseAssets(story, { tables = loadPlayerTablesMap() } = {}) {
   if (!story || !Array.isArray(story.content)) {
     throw new Error("Story must contain content[]");
   }
-  const tables = loadPlayerTablesMap();
   const assets = new Map();
   const missingTableEntries = [];
 
@@ -336,7 +335,8 @@ export function scanStoryBaseAssets(story) {
       if (!bgmRow) {
         missingTableEntries.push({ type: "BGMId", id: bgmId, index });
       } else if (bgmRow.Path) {
-        const relPath = `${bgmRow.Path}.ogg`;
+        const bgmPath = Array.isArray(bgmRow.Path) ? bgmRow.Path[0] : bgmRow.Path;
+        const relPath = `${bgmPath}.ogg`;
         addAsset({
           key: `bgm:${relPath}`,
           kind: "bgm",
@@ -347,6 +347,16 @@ export function scanStoryBaseAssets(story) {
           r2Urls: [`${r2AssetBaseUrl}/${relPath}`],
           extractSpec: relPath,
           extractedRelPath: relPath,
+        });
+        const mp3Path = `${bgmPath}.mp3`;
+        addAsset({
+          key: `bgm:${mp3Path}`, kind: "bgm-mp3", label: `${bgmId} (${mp3Path})`,
+          relPath: mp3Path,
+          primaryUrls: [`${primaryDataBaseUrl}/${mp3Path}`],
+          r2ObjectKeys: [`ba-story-viewer/assets/${mp3Path}`],
+          r2Urls: [`${r2AssetBaseUrl}/${mp3Path}`],
+          sourceUrls: [`${primaryDataBaseUrl}/${relPath}`, `${r2AssetBaseUrl}/${relPath}`],
+          extractSpec: relPath, extractedRelPath: relPath, transcode: "mp3",
         });
       }
     }
@@ -453,6 +463,20 @@ function populateOfflineAssetCache(urlStrings, localFilePath) {
       fs.copyFileSync(localFilePath, cacheFile);
     }
   }
+}
+
+export function transcodeBgmMp3(sourceFile, outputFile) {
+  fs.mkdirSync(path.dirname(outputFile), { recursive: true });
+  const temporary = `${outputFile}.${process.pid}.tmp.mp3`;
+  try {
+    const result = spawnSync("ffmpeg", ["-v", "error", "-y", "-i", sourceFile,
+      "-vn", "-c:a", "libmp3lame", "-q:a", "2", temporary], { encoding: "utf8" });
+    if (result.error || result.status !== 0 || !fs.existsSync(temporary) || fs.statSync(temporary).size === 0) {
+      throw new Error(`BGM MP3 conversion failed: ${result.error?.message || result.stderr || sourceFile}`);
+    }
+    fs.renameSync(temporary, outputFile);
+  } finally { fs.rmSync(temporary, { force: true }); }
+  return outputFile;
 }
 
 export function containerExtractionError(code, stdout, stderr) {
@@ -600,8 +624,30 @@ export async function ensureStoryBaseAssets(
 
   const extractedAndUploaded = [];
   if (!checkOnly && missingFromAll.length > 0) {
-    const specs = [...new Set(missingFromAll.map(item => item.extractSpec).filter(Boolean))];
-    const extractedRoot = await runContainerAssetExtractor(specs, logger);
+    const prepared = new Map();
+    // The public pool may contain the original OGG but lack the MP3 requested
+    // by use-mp3 players. Reuse that source before downloading game containers.
+    for (const item of missingFromAll.filter(item => item.transcode === "mp3")) {
+      for (const sourceUrl of item.sourceUrls) {
+        try {
+          const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(30_000) });
+          if (!response.ok) continue;
+          const sourceFile = path.join(appRoot, ".local-files", "base-assets", "audio-source", item.extractedRelPath);
+          fs.mkdirSync(path.dirname(sourceFile), { recursive: true });
+          fs.writeFileSync(sourceFile, Buffer.from(await response.arrayBuffer()));
+          const probe = spawnSync("ffprobe", ["-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=codec_type", "-of", "csv=p=0", sourceFile], { encoding: "utf8" });
+          if (probe.status !== 0 || probe.stdout.trim() !== "audio") throw new Error("BGM source is not decodable audio");
+          prepared.set(item.key, sourceFile);
+          logger.log(`[base-assets] Downloaded original BGM for MP3 compatibility: ${sourceUrl}`);
+          break;
+        } catch (error) {
+          logger.warn(`[base-assets] BGM source unavailable: ${sourceUrl} (${error.message})`);
+        }
+      }
+    }
+    const specs = [...new Set(missingFromAll.filter(item => !prepared.has(item.key)).map(item => item.extractSpec).filter(Boolean))];
+    const extractedRoot = specs.length ? await runContainerAssetExtractor(specs, logger) : "";
 
     for (const item of missingFromAll) {
       if (item.kind === "spine") {
@@ -641,9 +687,14 @@ export async function ensureStoryBaseAssets(
         });
         logger.log(`[base-assets] Extracted & uploaded Spine ${item.spineId} (${files.length} files) to R2`);
       } else {
-        const localFile = path.join(extractedRoot, item.extractedRelPath);
+        let localFile = prepared.get(item.key) || path.join(extractedRoot, item.extractedRelPath);
         if (!fs.existsSync(localFile)) {
           throw new Error(`Expected extracted media file not found: ${localFile}`);
+        }
+        if (item.transcode === "mp3") {
+          const output = path.join(appRoot, ".local-files", "base-assets", "audio-mp3", item.relPath);
+          transcodeBgmMp3(localFile, output);
+          localFile = output;
         }
         const uploadedUrls = [];
         for (const objectKey of item.r2ObjectKeys) {
