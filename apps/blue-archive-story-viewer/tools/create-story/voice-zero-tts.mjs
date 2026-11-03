@@ -1,3 +1,4 @@
+import { splitGufoTtsLines } from "./gufo-text-segments.mjs";
 import { gufoNpcReference } from "./npc-reference.mjs";
 import { requestGufoSpeech } from "./gufo-api-client.mjs";
 import { mergeTtsLineBreaks, zeroTtsRequestText } from "./tts-text-layout.mjs";
@@ -1332,10 +1333,13 @@ function createGufoTask(args, line, reference, task) {
     referenceAudioPath: reference.audioPath,
     referenceText: mergeTtsLineBreaks(reference.referenceText),
   };
-  const generationFingerprint = textHash(JSON.stringify({ ...synthesis, referenceAudioPath: undefined, reference: reference.audioFingerprint, text: mergeTtsLineBreaks(line.text), speaker: line.speaker }));
+  const segments = splitGufoTtsLines(line.text);
+  const synthesisText = segments.join("\n");
+  const generationFingerprint = textHash(JSON.stringify({ ...synthesis, referenceAudioPath: undefined, reference: reference.audioFingerprint, text: mergeTtsLineBreaks(line.text), speaker: line.speaker,
+    ...(segments.length > 1 ? { layoutVersion: "gufo-authored-lines-v1", segments } : {}) }));
   if (!args.force && task?.provider === "gufo" && task.generationFingerprint === generationFingerprint && task.taskId) {
     Object.assign(task, { synthesis, text: line.text, generatedText: line.text,
-      generatedTextHash: textHash(line.text), synthesisText: mergeTtsLineBreaks(line.text) });
+      generatedTextHash: textHash(line.text), synthesisText, synthesisSegments: segments });
     return task;
   }
   return {
@@ -1343,7 +1347,7 @@ function createGufoTask(args, line, reference, task) {
     resolvedSpeaker: line.resolvedSpeaker, characterName: line.characterName,
     provider: "gufo", taskId: `gufo-${crypto.randomUUID()}`, status: "PENDING",
     text: line.text, generatedText: line.text, generatedTextHash: textHash(line.text),
-    synthesisText: mergeTtsLineBreaks(line.text),
+    synthesisText, synthesisSegments: segments,
     referenceId: reference.referenceId, synthesis, generationFingerprint,
     audioPath: "", downloadedTaskId: "", needsPublish: true,
     generatedAt: new Date().toISOString(), createdAt: new Date().toISOString(),

@@ -22,7 +22,12 @@ export function hasVoiceOutputContext() { return Boolean(context.getStore()); }
 export function voiceOutputSelection(root) {
   const legacy = readJson(path.join(root, 'tracks/voice/tts/manifest.json'), {});
   const stored = readJson(path.join(root, 'voice-outputs.json'), null);
-  const legacyProvider = stored?.legacyProvider || (legacy.provider === 'gufo' ? 'gufo' : 'zerotts');
+  const baseline = readJson(path.join(root, 'base-story.json'), {});
+  const state = readJson(path.join(root, 'state.json'), {});
+  const inheritedProvider = voiceProviders.includes(baseline.voiceProvider) ? baseline.voiceProvider
+    : state.base?.baseline?.adopted && baseline.content?.some(row => String(row.VoiceJp || '').trim()) ? 'zerotts' : null;
+  const legacyProvider = stored?.legacyProvider || (voiceProviders.includes(legacy.provider) ? legacy.provider
+    : Object.keys(legacy).length ? 'zerotts' : inheritedProvider || 'gufo');
   const providers = stored ? normalizeVoiceProviders(stored.providers) : [legacyProvider];
   return { providers, legacyProvider, activeProvider: providers.includes(stored?.activeProvider) ? stored.activeProvider : providers[0] };
 }

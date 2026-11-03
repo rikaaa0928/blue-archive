@@ -39,16 +39,16 @@ test('rejects GUFO HTTP failures and malformed audio instead of saving it as spe
 });
 test('GUFO preserves supported Drama-3 paired word tags in the request', async () => {
   await requestGufoSpeech({ baseUrl: 'http://gufo.test', model: 'fish-drama-3',
-    text: '[angry]私<emphasis>ツンデレ</emphasis>じゃなくない！？\n<forceful>ムカつくなぁっ！</forceful>',
+    text: '[angry]私<emphasis>ツンデレ</emphasis>じゃなくない！？<forceful>ムカつくなぁっ！</forceful>',
     fetchImpl: async (url, init) => {
       assert.equal(JSON.parse(init.body).input, '[angry]私<emphasis>ツンデレ</emphasis>じゃなくない！？<forceful>ムカつくなぁっ！</forceful>');
       return new Response(wav);
     },
   });
 });
-test('GUFO merges both request text and reference transcript while preserving sampling and cues', async () => {
+test('GUFO merges reference transcript while preserving single-line text, sampling and cues', async () => {
   await requestGufoSpeech({ baseUrl: 'http://gufo.test', model: 'fish-drama-3',
-    text: '[delighted]来てくれてたんですね！\n[excited]そうです、バンドです！',
+    text: '[delighted]来てくれてたんですね！[excited]そうです、バンドです！',
     referenceText: '今年もよろしくね\n\n先生と一緒で嬉しいです', referenceAudioPath: '/test/ref.mp3',
     seed: 746848081, temperature: 1, topP: 0.9, topK: 30, encodeReference: () => 'same-audio',
     fetchImpl: async (url, init) => {
@@ -147,4 +147,15 @@ test('reference encoding is reused across adjacent lines, invalidated on file ch
   assert.equal(encodes, 2);
   encode(files[1]); encode(files[2]); encode(files[0]);
   assert.equal(encodes, 5, 'evicted reference is re-encoded');
+});
+
+test('authored multiline tasks invalidate earlier merged audio and retain per-line synthesis metadata', async () => {
+  const args = { provider: 'gufo', model: 'fish-drama-3', ttsBaseUrl: 'http://gufo.test/v1', temperature: 1 };
+  const reference = { referenceId: 'gufo:reference', audioFingerprint: 'a'.repeat(64), audioPath: '/reference.wav', referenceText: '参考。' };
+  const old = await createTask(args, { index: 1, speaker: 'test', text: '[happy]一つ。二つ。' }, reference);
+  const current = await createTask(args, { index: 1, speaker: 'test', text: '[happy]一つ。\n二つ。' }, reference, old);
+  assert.notEqual(current.taskId, old.taskId);
+  assert.deepEqual(current.synthesisSegments, ['[happy]一つ。', '[happy]二つ。']);
+  assert.equal(current.generatedText, '[happy]一つ。\n二つ。');
+  assert.equal(await createTask(args, { index: 1, speaker: 'test', text: current.generatedText }, reference, current), current);
 });

@@ -170,3 +170,24 @@ test('a new backend regenerates inherited speech instead of copying the legacy b
     });
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('new empty productions default to GUFO only while existing ZeroTTS manifests retain their backend', async () => {
+  const { voiceOutputSelection } = await import('./voice-outputs.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-default-'));
+  try {
+    assert.deepEqual(voiceOutputSelection(root).providers, ['gufo']);
+    fs.mkdirSync(path.join(root, 'tracks/voice/tts'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'tracks/voice/tts/manifest.json'), JSON.stringify({ provider: 'zerotts' }));
+    assert.deepEqual(voiceOutputSelection(root).providers, ['zerotts']);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('official game voice in a fresh import does not change the GUFO default into a legacy ZeroTTS track', async () => {
+  const { voiceOutputSelection } = await import('./voice-outputs.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-game-default-'));
+  try {
+    fs.writeFileSync(path.join(root, 'base-story.json'), JSON.stringify({ content: [{ VoiceJp: 'official-game-voice' }] }));
+    fs.writeFileSync(path.join(root, 'state.json'), JSON.stringify({ base: { baseline: { adopted: false } } }));
+    assert.deepEqual(voiceOutputSelection(root).providers, ['gufo']);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

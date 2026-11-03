@@ -8,6 +8,7 @@ import { loadEnvFiles, localFilesRoot, publicStoryPath, readJson } from "./utils
 import { getProduction, hasProduction, productionPaths } from "./production.mjs";
 import { listWorkspaces } from "./workspaces.mjs";
 import { applyContinuationTitles, extractStoryTitle } from "./chapter-titles.mjs";
+import { chapterSourceInfo } from "./batch-sources.mjs";
 
 const cacheRoot = path.join(localFilesRoot, "ba-l10n", "index", "event");
 
@@ -114,6 +115,7 @@ export function resolveEventSeries(query) {
       storyId: String(storyId),
       directoryId: String(storyId).slice(0, 5),
       workspaceExists: Boolean(workspace),
+      source: chapterSourceInfo({ type: "event", storyId: String(storyId), directoryId: String(storyId).slice(0, 5) }),
       title: {
         ...sourceTitle,
         fallback: `第 ${index + 1} 话`,
@@ -194,6 +196,7 @@ export function resolveMainSeries(query = "all", options = {}) {
         backGroupIds: episode?.backGroupIds ?? [],
         isBattleMerged: Boolean(episode?.backGroupIds?.length),
         workspaceExists: Boolean(workspace),
+        source: chapterSourceInfo({ type: "main", storyId }),
         imported: publicStoryIds.includes(storyId),
         progress: workspace
           ? workspaceProgress(workspace)

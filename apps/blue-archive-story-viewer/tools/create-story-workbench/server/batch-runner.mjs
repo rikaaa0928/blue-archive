@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { defaultSpeakerResolution } from "../../create-story/collective-speaker-inference.mjs";
+import { mutateBatch } from "./lib/batch-state.mjs";
+import { batchChapterIdentity, chapterSourceInfo, describeBatchSource } from "./lib/batch-sources.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -73,8 +75,23 @@ export function nextBatchStep(state, production = null, mode = "review") {
 }
 
 function updateBatch(batchPath, transform) {
-  const current = readJson(batchPath);
-  writeJsonAtomic(batchPath, transform(current));
+  mutateBatch(batchPath, transform);
+}
+
+export function claimBatchChapter(batchPath, storyId) {
+  return mutateBatch(batchPath, batch => ({ ...batch, items: batch.items.map(item => {
+    if (item.storyId !== storyId) return item;
+    const description = describeBatchSource(batch, item);
+    return { ...item, status: "running", error: null, startedAt: item.startedAt || nowIso(), sourceMode: description.effectiveSourceMode };
+  }) }));
+}
+
+export function batchActionParams(action, params = {}) {
+  return action === "production-prepare" ? { sourceMode: params.sourceMode || "auto" } :
+    action === "production-cn-generate" ? params.llm ?? {} :
+    action === "production-voice-script-generate" ? params.voiceDraft ?? {} :
+    action === "production-tts" ? params.tts ?? {} :
+    action === "production-record" ? { subtitle: "cn", ...(params.recording ?? {}) } : {};
 }
 
 function updateItem(batchPath, storyId, patch) {
@@ -88,10 +105,7 @@ function runAction(workspace, action, params, batchDirectory) {
   const jobId = `${Date.now()}-batch-${action}`;
   const directory = path.join(workspace.paths.jobs, jobId);
   fs.mkdirSync(directory, { recursive: true });
-  const actionParams = action === "production-cn-generate" ? params.llm ?? {} :
-    action === "production-voice-script-generate" ? params.voiceDraft ?? {} :
-    action === "production-tts" ? params.tts ?? {} :
-    action === "production-record" ? { subtitle: "cn", ...(params.recording ?? {}) } : {};
+  const actionParams = batchActionParams(action, params);
   const paramsPath = path.join(directory, "params.json");
   writeJsonAtomic(paramsPath, actionParams);
   const jobPath = path.join(directory, "job.json");
@@ -166,13 +180,16 @@ async function main() {
       storyId: item.storyId,
       directoryId: item.directoryId || "",
     });
-    updateItem(batchPath, item.storyId, { status: "running", error: null });
     try {
       const running = listJobs(workspace.id).find(job => job.status === "running" && job.pid !== process.pid);
       if (running) throw new Error(`已有任务正在运行：${running.action}`);
+      const claimed = claimBatchChapter(batchPath, item.storyId);
+      const currentItem = claimed.items.find(entry => entry.storyId === item.storyId);
+      const params = { ...claimed.params, sourceMode: currentItem.sourceMode };
+      console.log(`[${item.order}] ${item.storyId}: source ${currentItem.sourceMode}`);
       for (;;) {
-        if (hasProduction(workspace.id) && (batch.params?.tts?.ttsProviders || batch.params?.tts?.ttsProvider)) {
-          configureVoiceOutputs(workspace.id, { providers: batch.params.tts.ttsProviders || [batch.params.tts.ttsProvider] });
+        if (hasProduction(workspace.id) && (params.tts?.ttsProviders || params.tts?.ttsProvider)) {
+          configureVoiceOutputs(workspace.id, { providers: params.tts.ttsProviders || [params.tts.ttsProvider] });
         }
         const step = nextBatchStep(
           reconcileWorkspace(workspace.id),
@@ -193,7 +210,10 @@ async function main() {
         console.log(`[${item.order}] ${item.storyId}: start ${step.action}`);
         updateItem(batchPath, item.storyId, { lastAction: step.action, gate: null });
         if (!runInlineAction(workspace, step.action)) {
-          runAction(workspace, step.action, batch.params ?? {}, batchDirectory);
+          runAction(workspace, step.action, params, batchDirectory);
+          if (step.action === "production-prepare") {
+            updateItem(batchPath, item.storyId, { sourceMode: chapterSourceInfo(batchChapterIdentity(claimed, item)).sourceMode });
+          }
         }
         console.log(`[${item.order}] ${item.storyId}: complete ${step.action}`);
       }

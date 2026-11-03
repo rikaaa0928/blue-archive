@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 
 import { localFilesRoot, nowIso, readJson, safeSegment, writeJsonAtomic } from "./utils.mjs";
 import { resolveEventSeries, resolveMainSeries } from "./series.mjs";
+import { mutateBatch } from "./batch-state.mjs";
+import { chapterSourceInfo, describeBatchSource, normalizeBatchSourceMode, normalizeChapterSources, patchBatchSources } from "./batch-sources.mjs";
 
 const batchRoot = path.join(localFilesRoot, "create-story", "_batches");
 const runnerPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "batch-runner.mjs");
@@ -31,15 +33,20 @@ function refreshInterrupted(batch) {
   let alive = false;
   try { process.kill(batch.pid, 0); alive = true; } catch {}
   if (alive) return batch;
-  const next = { ...batch, status: "interrupted", finishedAt: nowIso() };
-  writeJsonAtomic(batchPath(batch.id), next);
-  return next;
+  return mutateBatch(batchPath(batch.id), current => ({ ...current, status: "interrupted", finishedAt: nowIso() }));
 }
 
 export function getBatch(batchId) {
   const payload = refreshInterrupted(readJson(batchPath(batchId)));
   const logPath = path.join(batchDirectory(batchId), "log.txt");
-  return { ...payload, log: fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "" };
+  const cache = new Map();
+  const sourceInfo = identity => {
+    const key = JSON.stringify(identity);
+    if (!cache.has(key)) cache.set(key, chapterSourceInfo(identity));
+    return cache.get(key);
+  };
+  return { ...payload, items: payload.items.map(item => ({ ...item, ...describeBatchSource(payload, item, sourceInfo) })),
+    log: fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "" };
 }
 
 export function listBatches() {
@@ -68,31 +75,31 @@ function launch(batchId) {
     env: process.env,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  const payload = readJson(batchPath(batchId));
-  writeJsonAtomic(batchPath(batchId), {
+  mutateBatch(batchPath(batchId), payload => ({
     ...payload,
     status: "running",
     pid: child.pid,
     startedAt: nowIso(),
     finishedAt: null,
     runCount: Number(payload.runCount ?? 0) + 1,
-  });
+  }));
   child.stdout.pipe(logStream);
   child.stderr.pipe(logStream);
   activeBatches.set(batchId, child);
   child.on("close", exitCode => {
     logStream.end();
     activeBatches.delete(batchId);
-    const latest = readJson(batchPath(batchId));
-    const status = exitCode !== 0 || latest.items.some(item => item.status === "failed")
-      ? "failed"
-      : latest.items.every(item => item.status === "completed") ? "completed" : "waiting";
-    writeJsonAtomic(batchPath(batchId), {
-      ...latest,
-      status,
-      exitCode,
-      pid: null,
-      finishedAt: nowIso(),
+    mutateBatch(batchPath(batchId), latest => {
+      const status = exitCode !== 0 || latest.items.some(item => item.status === "failed")
+        ? "failed"
+        : latest.items.every(item => item.status === "completed") ? "completed" : "waiting";
+      return {
+        ...latest,
+        status,
+        exitCode,
+        pid: null,
+        finishedAt: nowIso(),
+      };
     });
   });
 }
@@ -127,13 +134,16 @@ export function createBatch({ seriesType = "event", query, storyIds, params = {}
     runCount: 0,
     mode: normalizedMode,
     pid: null,
-    params,
+    params: { ...params, sourceMode: normalizeBatchSourceMode(params.sourceMode),
+      chapterSourceModes: normalizeChapterSources(params.chapterSourceModes, new Set(selected)) },
+    sourceContext: series.chapters.map(({ order, storyId, directoryId }) => ({ order, storyId, directoryId })),
     items: ordered.map(chapter => ({
       order: chapter.order,
       storyId: chapter.storyId,
       directoryId: chapter.directoryId,
       title: chapter.title,
       status: "queued",
+      startedAt: null,
       gate: null,
       lastAction: null,
       error: null,
@@ -150,13 +160,19 @@ export function resumeBatch(batchId, options = {}) {
   }
   if (batch.status === "running") throw new Error("The batch is already running");
   const mode = normalizeMode(options.mode, batch.mode ?? "review");
-  writeJsonAtomic(batchPath(batchId), {
-    ...batch,
-    log: undefined,
-    status: "queued",
-    mode,
-    items: batch.items.map(item => ({ ...item, status: "queued", error: null })),
-  });
+  mutateBatch(batchPath(batchId), current => ({ ...ensureSourceContext(patchBatchSources(current, options)),
+    status: "queued", mode, items: current.items.map(item => ({ ...item, status: "queued", error: null })) }));
   launch(batchId);
+  return getBatch(batchId);
+}
+
+function ensureSourceContext(batch) {
+  if (batch.sourceContext) return batch;
+  const series = batch.series.type === "main" ? resolveMainSeries(batch.query || batch.series.id) : resolveEventSeries(batch.query || batch.series.id);
+  return { ...batch, sourceContext: series.chapters.map(({ order, storyId, directoryId }) => ({ order, storyId, directoryId })) };
+}
+
+export function updateBatchSources(batchId, patch) {
+  mutateBatch(batchPath(batchId), current => ensureSourceContext(patchBatchSources(current, patch)));
   return getBatch(batchId);
 }

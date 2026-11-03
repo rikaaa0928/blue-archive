@@ -319,3 +319,15 @@ test("translates JP-only rows on pass 1 and proofreads them on pass 2", async ()
     fs.rmSync(cacheRoot, { recursive: true, force: true });
   }
 });
+
+test('rejects untranslated Japanese in both translation and second-pass proofreading', () => {
+  const textJp = 'あ、アイリに言われたからって、その……！';
+  for (const textCn of ['', '虽、虽然是爱莉这么说的，那个……！']) {
+    const input = [{ index: 76, textJp, textCn }];
+    const result = text => ({ items: [{ index: 76, TextCn: text, issueTypes: [], rationale: '' }] });
+    assert.throws(() => validateProofreadBatch(result(textJp), input), /Untranslated Japanese.*76/u);
+    assert.equal(validateProofreadBatch(result('虽、虽然是爱莉这么说的，那个……！'), input)[0].index, 76);
+  }
+  // Shared Chinese/Japanese kanji and ruby readings are not whole-sentence leaks.
+  assert.equal(validateProofreadBatch({ items: [{ index: 1, TextCn: '先生', issueTypes: [], rationale: '' }] }, [{ index: 1, textJp: '先生', textCn: '先生' }])[0].TextCn, '先生');
+});

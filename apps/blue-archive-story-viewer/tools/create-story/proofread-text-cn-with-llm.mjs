@@ -543,6 +543,12 @@ export function validateProofreadBatch(parsed, batch) {
     }
     const original = originals.get(item.index);
     const unit = unitsByIndex.get(item.index);
+    const plain = value => normalizeSubtitleText(String(value ?? ""))
+      .replace(/\[ruby=[^\]]*\]|\[\/ruby\]/gu, "").replace(/\s+/gu, "");
+    const sourceJpText = plain(unit?.textJp);
+    if ((sourceJpText.match(/[ぁ-ん]/gu) ?? []).length >= 2 && plain(item.TextCn) === sourceJpText) {
+      throw new Error(`Untranslated Japanese copied into TextCn at index ${item.index}; return a Simplified Chinese translation`);
+    }
     const isTranslateLine =
       !String(original ?? "").trim() &&
       Boolean(String(unit?.textJp ?? "").trim());

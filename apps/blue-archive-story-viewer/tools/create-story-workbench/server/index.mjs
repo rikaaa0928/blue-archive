@@ -11,7 +11,7 @@ import { ensureLocalSpineResources } from "../../ensure-local-spine-resources.mj
 import { getJob, listJobs, listRunningJobs, startJob } from "./lib/jobs.mjs";
 import { startStoryReimport } from "./lib/story-reimport.mjs";
 import { prerequisiteStageForJob } from "./lib/job-policy.mjs";
-import { createBatch, getBatch, listBatches, listRunningBatches, resumeBatch } from "./lib/batches.mjs";
+import { createBatch, getBatch, listBatches, listRunningBatches, resumeBatch, updateBatchSources } from "./lib/batches.mjs";
 import {
   createCoverBatch,
   getCoverBatch,
@@ -421,6 +421,10 @@ async function handleApi(request, response, parsedUrl) {
   let batchMatch = routeMatch(pathname, /^\/api\/batches\/([^/]+)$/u);
   if (request.method === "GET" && batchMatch) {
     sendJson(response, 200, { batch: getBatch(batchMatch[0]) });
+    return true;
+  }
+  if (request.method === "PATCH" && batchMatch) {
+    sendJson(response, 200, { batch: updateBatchSources(batchMatch[0], await readBody(request)) });
     return true;
   }
   batchMatch = routeMatch(pathname, /^\/api\/batches\/([^/]+)\/resume$/u);

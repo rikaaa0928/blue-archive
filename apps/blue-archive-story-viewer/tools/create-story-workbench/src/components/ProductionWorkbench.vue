@@ -409,6 +409,7 @@
 </template>
 
 <script setup lang="ts">
+import { initialTtsProviders, rememberTtsProviders } from "../../lib/tts-provider-defaults.mjs";
 import VoiceAudio from "./VoiceAudio.vue";
 import { computed, defineComponent, h, nextTick, onMounted, ref, watch } from "vue";
 import StoryPlayer from "ba-story-player";
@@ -420,15 +421,11 @@ const emit = defineEmits(["run", "error", "navigate", "changed", "open-cover-stu
 const exists = ref(false); const production = ref(null); const loaded = ref(false); const loading = ref(false);
 const sourceCheck = ref<any>(null); const selectedSourceMode = ref(props.status?.workspace?.versions?.find(version => version.active)?.sourceMode || "auto");
 const legacyModel = localStorage.getItem("story-workbench-llm-model") || "gemini-3.7-flash";
-function initialTtsProviders() {
-  try { const value = JSON.parse(localStorage.getItem("story-workbench-tts-providers") || "null"); if (Array.isArray(value) && value.length && value.every(item => ["zerotts", "gufo"].includes(item))) return value; } catch {}
-  return [localStorage.getItem("story-workbench-tts-provider") === "gufo" ? "gufo" : "zerotts"];
-}
-const ttsProviders = ref<string[]>(initialTtsProviders());
+const ttsProviders = ref<string[]>(initialTtsProviders(localStorage));
 const gufoUrl = ref(localStorage.getItem("story-workbench-gufo-url") || "http://192.168.0.121:8080/v1");
 const gufoModel = ref(localStorage.getItem("story-workbench-gufo-model") || "fish-drama-3");
 function ttsOptions() {
-  localStorage.setItem("story-workbench-tts-providers", JSON.stringify(ttsProviders.value));
+  rememberTtsProviders(localStorage, [...ttsProviders.value]);
   localStorage.setItem("story-workbench-gufo-url", gufoUrl.value);
   localStorage.setItem("story-workbench-gufo-model", gufoModel.value);
   return { ttsProviders: [...ttsProviders.value], gufoUrl: gufoUrl.value, gufoModel: gufoModel.value };

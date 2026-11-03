@@ -34,6 +34,12 @@
           <button class="primary" :disabled="!selectedChapters.length || running" @click="startBatch('complete')">一键完成（默认选择）</button>
           <button class="ghost" :disabled="!selectedChapters.length || running" @click="startBatch('review')">一键推进到人工审核</button>
         </div>
+        <label class="batch-model-config">未开始章节数据源
+          <select v-model="sourceMode" aria-label="批次未开始章节数据源">
+            <option value="inherit">沿用前面已选数据源</option><option value="jp">日服</option><option value="global">国际服</option>
+          </select>
+          <small>仅影响尚未建立制作基线的章节；没有前序选择时才自动检测。可在各章节单独指定。</small>
+        </label>
         <label class="batch-model-config">简中字幕模型
           <input v-model.trim="cnModel" placeholder="gemini-4-argon" @change="rememberModels" />
           <small>用于两轮简中字幕校对。</small>
@@ -58,6 +64,12 @@
             <b>{{ String(chapter.order).padStart(2, '0') }}</b>
             <div><strong>{{ text(chapter.title) }}</strong><small>{{ chapter.storyId }}<template v-if="chapter.sourceGroupIds?.length > 1"> · 合并 {{ chapter.sourceGroupIds.join(' + ') }}</template></small></div>
             <span :class="['badge', chapter.progress.code]">{{ chapter.progress.label }}</span>
+            <label class="chapter-source">数据源
+              <select v-if="!chapter.source?.prepared" :aria-label="`${chapter.storyId} 数据源`" :value="chapterSourceModes[chapter.storyId] || 'follow'" @change="chapterSourceModes[chapter.storyId] = $event.target.value">
+                <option value="follow">沿用批次设置</option><option value="inherit">沿用前面已选数据源</option><option value="jp">日服</option><option value="global">国际服</option>
+              </select>
+              <small v-else>已确定：{{ sourceLabel(chapter.source.sourceMode) }}</small>
+            </label>
           </div>
         </div>
       </template>
@@ -70,12 +82,23 @@
             <button class="ghost" :disabled="running" @click="resumeBatch('review')">再次推进到下一人工节点</button>
           </div>
         </div>
+        <div class="batch-source-settings">
+          <label>未开始章节默认数据源 <select v-model="batchSourceMode" aria-label="现有批次未开始章节数据源"><option value="inherit">沿用前面已选数据源</option><option value="jp">日服</option><option value="global">国际服</option></select></label>
+          <button class="ghost small" :disabled="savingSources" @click="saveBatchSources">{{ savingSources ? '保存中…' : '保存未开始章节设置' }}</button>
+          <small>运行中也可保存，下一章开始前读取；已开始的章节保留原数据源。</small>
+        </div>
         <div class="batch-items">
           <article v-for="item in currentBatch.items" :key="item.storyId">
             <b>{{ String(item.order).padStart(2, '0') }}</b>
             <div><strong>{{ text(item.title) }}</strong><small>{{ item.storyId }}<template v-if="item.lastAction"> · 最近执行 {{ item.lastAction }}</template></small></div>
             <span :class="['batch-item-state', item.status]">{{ item.error || item.gateLabel || itemStatus(item.status) }}</span>
             <button v-if="humanGate(item.gate)" class="ghost small" @click="openItem(item)">打开处理</button>
+            <label class="chapter-source">数据源
+              <select v-if="!item.sourceLocked" :aria-label="`批次 ${item.storyId} 数据源`" :value="batchChapterSources[item.storyId] || 'follow'" @change="batchChapterSources[item.storyId] = $event.target.value">
+                <option value="follow">沿用批次设置</option><option value="inherit">沿用前面已选数据源</option><option value="jp">日服</option><option value="global">国际服</option>
+              </select>
+              <small>{{ item.sourceLocked ? '已确定' : '预计' }}：{{ sourceLabel(item.effectiveSourceMode) }}</small>
+            </label>
           </article>
         </div>
         <details v-if="currentBatch.log"><summary>批处理日志</summary><pre>{{ currentBatch.log }}</pre></details>
@@ -92,7 +115,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { initialTtsProviders, rememberTtsProviders } from "../../lib/tts-provider-defaults.mjs";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 const props = defineProps({
   initialQuery: { type: String, default: "" },
@@ -109,16 +133,27 @@ const error = ref("");
 const selectionMode = ref("first");
 const firstCount = ref(3);
 const customIds = ref(new Set());
-function initialTtsProviders() {
-  try { const value = JSON.parse(localStorage.getItem("story-workbench-tts-providers") || "null"); if (Array.isArray(value) && value.length && value.every(item => ["zerotts", "gufo"].includes(item))) return value; } catch {}
-  return [localStorage.getItem("story-workbench-tts-provider") === "gufo" ? "gufo" : "zerotts"];
+const sourceMode = ref("inherit");
+const chapterSourceModes = ref({});
+const batchSourceMode = ref("inherit");
+const batchChapterSources = ref({});
+const savingSources = ref(false);
+function sourceLabel(mode) { return ({ jp: "日服", global: "国际服", auto: "首次自动检测" })[mode] || "尚未确定"; }
+function syncBatchSources() { batchSourceMode.value = currentBatch.value?.params?.sourceMode || "inherit"; batchChapterSources.value = { ...(currentBatch.value?.params?.chapterSourceModes || {}) }; }
+watch(() => currentBatch.value?.id, syncBatchSources);
+function batchSourcePatch() { return { sourceMode: batchSourceMode.value, chapterSourceModes: Object.fromEntries((currentBatch.value?.items || []).filter(item => !item.sourceLocked).map(item => [item.storyId, batchChapterSources.value[item.storyId] || "follow"])) }; }
+async function saveBatchSources() {
+  savingSources.value = true; error.value = "";
+  try { currentBatch.value = (await api(`/api/batches/${encodeURIComponent(currentBatch.value.id)}`, { method: "PATCH", body: JSON.stringify(batchSourcePatch()) })).batch; syncBatchSources(); }
+  catch (cause) { error.value = cause.message; await refreshBatch(); }
+  finally { savingSources.value = false; }
 }
-const ttsProviders = ref<string[]>(initialTtsProviders());
+const ttsProviders = ref<string[]>(initialTtsProviders(localStorage));
 const gufoUrl = ref(localStorage.getItem("story-workbench-gufo-url") || "http://192.168.0.121:8080/v1");
 const gufoModel = ref(localStorage.getItem("story-workbench-gufo-model") || "fish-drama-3");
 function ttsOptions() {
   if (!ttsProviders.value.length) throw new Error("至少选择一种配音服务");
-  localStorage.setItem("story-workbench-tts-providers", JSON.stringify(ttsProviders.value));
+  rememberTtsProviders(localStorage, [...ttsProviders.value]);
   localStorage.setItem("story-workbench-gufo-url", gufoUrl.value);
   localStorage.setItem("story-workbench-gufo-model", gufoModel.value);
   return { ttsProviders: [...ttsProviders.value], gufoUrl: gufoUrl.value, gufoModel: gufoModel.value };
@@ -160,6 +195,7 @@ async function resolveSeries() {
     series.value = payload.series;
     firstCount.value = Math.min(3, series.value.chapters.length);
     customIds.value = new Set();
+    chapterSourceModes.value = {};
   } catch (cause) { error.value = cause.message; }
   finally { loading.value = false; }
 }
@@ -216,7 +252,7 @@ async function startBatch(mode) {
         seriesType: props.seriesType,
         mode,
         storyIds: selectedChapters.value.map(item => item.storyId),
-        params: { llm: { model: cnModel.value }, voiceDraft: { model: voiceModel.value }, tts: ttsOptions() },
+        params: { sourceMode: sourceMode.value, chapterSourceModes: Object.fromEntries(Object.entries(chapterSourceModes.value).filter(([id, mode]) => selectedIds.value.has(id) && mode !== "follow")), llm: { model: cnModel.value }, voiceDraft: { model: voiceModel.value }, tts: ttsOptions() },
         confirmed: true,
       }),
     });
@@ -237,7 +273,7 @@ async function resumeBatch(mode) {
   if (!window.confirm(prompt)) return;
   try {
     currentBatch.value = (await api(`/api/batches/${encodeURIComponent(currentBatch.value.id)}/resume`, {
-      method: "POST", body: JSON.stringify({ confirmed: true, mode }),
+      method: "POST", body: JSON.stringify({ confirmed: true, mode, ...batchSourcePatch() }),
     })).batch;
   } catch (cause) { error.value = cause.message; }
 }
