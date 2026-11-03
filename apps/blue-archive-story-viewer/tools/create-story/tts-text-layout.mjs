@@ -29,3 +29,11 @@ export function mergeTtsLineBreaks(value) {
 export function zeroTtsRequestText(value) {
   return mergeTtsLineBreaks(stripDrama3WordTags(value));
 }
+
+// Short pauses and cues immediately before spoken words, without changing words.
+export function normalizeTtsPauses(value) {
+  return String(value ?? "")
+    .replace(/…{2,}|\.{6,}/gu, "…")
+    .replace(/((?:\[[^\[\]\r\n]+\]\s*)+)([…。、！？!?.,]+)\s*/gu,
+      (_, cues, punctuation) => punctuation + cues.trim());
+}

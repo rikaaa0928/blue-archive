@@ -159,3 +159,17 @@ test('authored multiline tasks invalidate earlier merged audio and retain per-li
   assert.equal(current.generatedText, '[happy]一つ。\n二つ。');
   assert.equal(await createTask(args, { index: 1, speaker: 'test', text: current.generatedText }, reference, current), current);
 });
+
+test('GUFO shortens all long ellipses in saved scripts and reference transcripts at request time', async () => {
+  await requestGufoSpeech({ baseUrl: 'http://gufo.test', model: 'fish-drama-3',
+    text: '[surprised]……えっ？先生……そうなの......？',
+    referenceText: '先生……こんにちは......。', referenceAudioPath: '/test/ref.mp3',
+    encodeReference: () => 'same-audio',
+    fetchImpl: async (url, init) => {
+      const body = JSON.parse(init.body);
+      assert.equal(body.input, '…[surprised]えっ？先生…そうなの…？');
+      assert.equal(body.reference_text, '先生…こんにちは…。');
+      return new Response(wav);
+    },
+  });
+});
