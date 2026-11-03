@@ -1,3 +1,4 @@
+import { searchCharacter } from "./download-ba-character.mjs";
 import { configuredPath, scenarioSchemaPath } from "./local-paths.mjs";
 import crypto from "crypto";
 import fs from "fs";
@@ -363,7 +364,45 @@ function readAggregatedLexiconCache() {
   }
 }
 
-function enrichAndMergeCharacterRows(localRows, playerRows, students) {
+function cachedGameKeeCharacters() {
+  const aggregated = readAggregatedLexiconCache();
+  if (Array.isArray(aggregated.gamekeeCharacters)) return aggregated.gamekeeCharacters;
+  const cachePath = path.join(appRoot, ".local-files/create-story/_shared/gamekee-voice-catalog-cache.json");
+  if (!fs.existsSync(cachePath)) return [];
+  try { return JSON.parse(fs.readFileSync(cachePath, "utf8")).characters?.items ?? []; }
+  catch { return []; }
+}
+
+// Identity comes from the game table; preferred Chinese names come from
+// students.yaml first, then exact GameKee matches (canonical names, not aliases).
+export function buildPreferredCharacterNameMap(students, characters, rows = []) {
+  const mappings = new Map();
+  const japaneseNames = new Set([
+    ...rows.map(row => String(row.NameJP ?? "").trim()),
+    ...supplementalJpCharacterNameMap.keys(),
+    ...characters.flatMap(character => String(character.name_alias ?? "").split(",")
+      .map(alias => alias.trim()).filter(alias => /^[\u30A0-\u30FFー・]{2,}$/u.test(alias))),
+  ]);
+  for (const jp of japaneseNames) {
+    if (!jp || jp === "？？？") continue;
+    try {
+      const fallback = supplementalJpCharacterNameMap.get(jp);
+      const character = searchCharacter(characters, jp) ||
+        (fallback ? searchCharacter(characters, fallback) : null);
+      if (character?.name) mappings.set(jp, String(character.name).trim());
+    } catch {
+      // Ambiguous GameKee identities cannot choose a canonical name safely.
+    }
+  }
+  for (const student of students ?? []) {
+    const jp = String(student?.name?.jp ?? "").trim();
+    const cn = String(student?.name?.cn ?? "").trim();
+    if (jp && cn) mappings.set(jp, cn);
+  }
+  return mappings;
+}
+
+export function enrichAndMergeCharacterRows(localRows, playerRows, students, characters = cachedGameKeeCharacters()) {
   const nameJpToCn = new Map(supplementalJpCharacterNameMap);
   const nickJpToCn = new Map(supplementalJpNicknameMap);
   const aggCache = readAggregatedLexiconCache();
@@ -395,6 +434,7 @@ function enrichAndMergeCharacterRows(localRows, playerRows, students) {
     }
   }
 
+  const preferredNames = buildPreferredCharacterNameMap(students, characters, [...(playerRows ?? []), ...(localRows ?? [])]);
   const byId = new Map();
   for (const row of playerRows ?? []) {
     byId.set(Number(row.CharacterName), { ...row });
@@ -417,6 +457,10 @@ function enrichAndMergeCharacterRows(localRows, playerRows, students) {
       if (mappedNick) merged.NicknameCN = mappedNick;
     }
     byId.set(id, merged);
+  }
+  for (const row of byId.values()) {
+    const preferred = preferredNames.get(String(row.NameJP ?? "").trim());
+    if (preferred) row.NameCN = preferred;
   }
   return [...byId.values()];
 }
@@ -465,9 +509,9 @@ export function syncPlayerExcelTablesFromUnpacked() {
   const synced = [];
   for (const spec of tableSpecs) {
     const schemaPath = path.join(schemaDir, spec.schemaFile);
-    if (!fs.existsSync(schemaPath)) continue;
-    const localRows = readCharacterTableFile(schemaPath);
     const excelPath = path.join(playerDataDir, spec.excelFile);
+    if (!fs.existsSync(schemaPath) && (!spec.isCharacterTable || !fs.existsSync(excelPath))) continue;
+    const localRows = fs.existsSync(schemaPath) ? readCharacterTableFile(schemaPath) : [];
     const existingRows = fs.existsSync(excelPath)
       ? readCharacterTableFile(excelPath)
       : [];
@@ -532,6 +576,15 @@ export async function loadTraditionalToSimplifiedCharacterNameMap() {
       for (const [source, target] of readTraditionalToSimplifiedProperNounMap()) {
         mappings.set(source, target);
       }
+      for (const student of students) {
+        for (const [source, target] of [
+          [student?.name?.tw, student?.name?.cn],
+          [student?.familyName?.tw, student?.familyName?.cn],
+          [`${student?.familyName?.tw ?? ""}${student?.name?.tw ?? ""}`, `${student?.familyName?.cn ?? ""}${student?.name?.cn ?? ""}`],
+        ]) {
+          if ([...String(source ?? "")].length >= 2 && target) mappings.set(source, target);
+        }
+      }
       return mappings;
     });
   }
@@ -548,7 +601,7 @@ export async function loadPlayerCharacterNameTable() {
               playerCharacterTableOverridePath,
           );
         }
-        return readCharacterTableFile(playerCharacterTableOverridePath);
+        return enrichAndMergeCharacterRows([], readCharacterTableFile(playerCharacterTableOverridePath), readPlayerStudents());
       }
 
       const cacheIsFresh = fs.existsSync(playerCharacterTableCachePath) &&
@@ -561,10 +614,8 @@ export async function loadPlayerCharacterNameTable() {
           if (!fs.existsSync(playerCharacterTableCachePath)) throw error;
         }
       }
-      if (fs.existsSync(defaultCharacterTablePath)) {
-        syncPlayerExcelTablesFromUnpacked();
-      }
-      return readCharacterTableFile(playerCharacterTableCachePath);
+      syncPlayerExcelTablesFromUnpacked();
+      return enrichAndMergeCharacterRows([], readCharacterTableFile(playerCharacterTableCachePath), readPlayerStudents());
     })();
   }
   return playerCharacterTablePromise;
@@ -616,6 +667,15 @@ export async function loadJapaneseToSimplifiedCharacterNameMap() {
       for (const [jp, cn] of Object.entries(aggCache.nicknameJpToCn ?? {})) {
         if ([...jp].length >= 2 && cn && !mappings.has(jp)) mappings.set(jp, cn);
       }
+      for (const [jp, cn] of buildPreferredCharacterNameMap(students, cachedGameKeeCharacters(), playerRows)) {
+        if ([...jp].length >= 2) mappings.set(jp, cn);
+      }
+      // Keep full names consistent with the manually maintained student entry.
+      for (const student of students) {
+        const jp = `${student?.familyName?.jp ?? ""}${student?.name?.jp ?? ""}`.trim();
+        const cn = `${student?.familyName?.cn ?? ""}${student?.name?.cn ?? ""}`.trim();
+        if ([...jp].length >= 2 && cn) mappings.set(jp, cn);
+      }
       return mappings;
     });
   }
@@ -630,10 +690,12 @@ export async function aggregateCharacterAndProperNounLexicon({
   const characterJpToCn = { ...(existingCache.characterJpToCn ?? {}) };
   const nicknameJpToCn = { ...(existingCache.nicknameJpToCn ?? {}) };
 
+  let gamekeeCharacters = existingCache.gamekeeCharacters ?? cachedGameKeeCharacters();
   let gamekeeCharacterCount = 0;
   let gamekeeExtractedCount = 0;
   try {
     const characters = await fetchCharacterList();
+    gamekeeCharacters = characters;
     gamekeeCharacterCount = characters.length;
     for (const item of characters) {
       const rawName = String(item?.name ?? "").trim();
@@ -643,7 +705,7 @@ export async function aggregateCharacterAndProperNounLexicon({
         .map(a => a.trim())
         .filter(Boolean);
       for (const alias of aliases) {
-        if (/^[\u30A0-\u30FFー・]{2,}$/u.test(alias) && !characterJpToCn[alias]) {
+        if (/^[\u30A0-\u30FFー・]{2,}$/u.test(alias)) {
           characterJpToCn[alias] = rawName;
           gamekeeExtractedCount += 1;
         }
@@ -685,6 +747,7 @@ export async function aggregateCharacterAndProperNounLexicon({
       {
         updatedAt: new Date().toISOString(),
         gamekeeCharacterCount,
+        gamekeeCharacters,
         cheatSheetCount,
         characterJpToCn,
         nicknameJpToCn,

@@ -1,3 +1,8 @@
+# 中文角色名优先级：本文件 name.cn / familyName.cn > GameKee 页面主名 > 其他旧数据。
+# 上游：https://github.com/ba-archive/blue-archive/blob/main/apps/blue-archive-story-viewer/public/config/yaml/students.yaml
+# 最近核对：2026-11-03；上游文件提交 e062cf0e4a5a1d8d59762624a80408e0e68cee43，无内容更新。
+# 姓名有问题时：先检查本文件上游更新，再核对 GameKee 主名；仍有问题由用户在本文件维护。
+# 同步上游时保留本地人工修订；不要用 GameKee 别名覆盖本文件的首选中文名。
 - id: 10000
   familyName:
     cn: 陆八魔
