@@ -2,7 +2,7 @@ import { normalizeTextJpVoice } from "./shared-config.mjs";
 import { mergeTtsLineBreaks } from "./tts-text-layout.mjs";
 import { drama3WordTags, stripDrama3WordTags, validateWordDeliveryTags } from "./tts-word-tags.mjs";
 
-export const voiceScriptRulesVersion = "fish-script-v2-inline-faithful";
+export const voiceScriptRulesVersion = "fish-script-v3-short-pauses";
 
 export function voiceScriptProfile(value = "standard") {
   if (!["standard", "drama-3"].includes(value)) throw new Error(`Unsupported voice script profile: ${value}`);
@@ -14,7 +14,8 @@ export function voiceScriptStyleGuide(profile = "standard") {
   return {
     profile, rulesVersion: voiceScriptRulesVersion,
     textJpVoice: "Preserve every spoken Japanese word, reading and its order. Never summarize, paraphrase, omit or repeat a phrase. Return one complete single-line utterance per story index; never merge different indices.",
-    layout: "Merge layout line breaks. Preserve existing punctuation; insert 。 at an unpunctuated Japanese join. A direction on its own line attaches to the following speech without a period. Never turn a layout break into a requested pause.",
+    layout: "Merge layout line breaks. Preserve punctuation except shortening long ellipses; insert 。 at an unpunctuated Japanese join. A direction on its own line attaches to the following speech without a period. Never turn a layout break into a requested pause.",
+    pauseAndCues: 'Use a single … (three dots) instead of …… or six ASCII dots. Place an emotion cue after adjacent leading pause punctuation, immediately before the spoken words: [surprised]……えっ？ becomes …[surprised]えっ？. Keep the pause and all spoken words.',
     tagDensity: "Use 0-1 primary starting emotion for a continuous delivery. Several sentences can share it. Add another cue only for a real change in intent or emotion; do not tag every sentence mechanically. Multiple cues are not intrinsically wrong.",
     tagVocabulary: "Prefer concise English emotion cues from voiceTagExamples. Match the actual speaker and scene; neutral speech needs no cue. Do not add read-aloud instructions, completeness commands, reference transcripts, speaker identities or background sound effects.",
     wordDelivery: wordTags
@@ -32,7 +33,10 @@ function spokenKey(value) {
 export function normalizeGeneratedVoiceScript(value, source, profile = "standard") {
   validateWordDeliveryTags(value, voiceScriptProfile(profile) === "drama-3");
   if (/\[[^\[\]]+\]\s*$/u.test(value)) throw new Error("Voice emotion cue must precede spoken words");
-  const normalized = mergeTtsLineBreaks(normalizeTextJpVoice(value));
+  const normalized = mergeTtsLineBreaks(normalizeTextJpVoice(value))
+    .replace(/…{2,}|\.{6,}/gu, "…")
+    .replace(/((?:\[[^\[\]\r\n]+\]\s*)+)([…。、！？!?.,]+)\s*/gu,
+      (_, cues, punctuation) => punctuation + cues.trim());
   validateWordDeliveryTags(normalized, profile === "drama-3");
   if (spokenKey(normalized) !== spokenKey(source)) {
     throw new Error("Voice script must preserve all source spoken words in order; missing, repeated or rewritten words detected");

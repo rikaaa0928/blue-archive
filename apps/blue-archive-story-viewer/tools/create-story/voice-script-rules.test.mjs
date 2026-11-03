@@ -40,3 +40,14 @@ test("ZeroTTS removes only Drama-3 markup; GUFO layout keeps it and existing pun
   assert.equal(zeroTtsRequestText(text), "[angry]私ツンデレじゃなくない！？ムカつくなぁっ！");
   assert.equal(mergeTtsLineBreaks("<soft>先生！</soft>\nこんにちは"), "<soft>先生！</soft>こんにちは");
 });
+
+test("shortens long pauses and places emotion cues after pause punctuation", () => {
+  for (const profile of ["standard", "drama-3"]) {
+    for (const input of ["[surprised]……えっ？", "[surprised]......えっ？", "…[surprised]えっ？"]) {
+      assert.equal(normalizeGeneratedVoiceScript(input, "……えっ？", profile), "…[surprised]えっ？");
+    }
+    assert.equal(normalizeGeneratedVoiceScript("[sad]……先生……！", "……先生……！", profile), "…[sad]先生…！");
+    assert.equal(normalizeGeneratedVoiceScript("[happy]先生！", "先生！", profile), "[happy]先生！");
+    assert.equal(normalizeGeneratedVoiceScript("[surprised][soft]……えっ？", "……えっ？", profile), "…[surprised][soft]えっ？");
+  }
+});
