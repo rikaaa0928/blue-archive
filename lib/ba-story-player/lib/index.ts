@@ -1546,6 +1546,12 @@ async function loadAsset(param: IAddOptions, reportFailure = true) {
       } else if (/\.skel$/.test(param.src)) {
         // 是 spine 资源，显式猜测 atlas 路径并创建 bundle
         const atlasUrl = param.src.replace(/\.skel$/, ".atlas");
+        // A CORS-readable 404 HTML page can leave the atlas parser pending.
+        // Reject it before parsing so the existing resource fallback can run.
+        const atlasResponse = await fetch(atlasUrl, { method: "HEAD" });
+        if (!atlasResponse.ok) {
+          throw new Error(`Spine atlas HTTP ${atlasResponse.status}: ${atlasUrl}`);
+        }
         // Skeleton parsing resolves mesh regions through the atlas. Waiting for
         // the atlas first avoids an intermittent `findRegion` race when the
         // skeleton response completes faster than its atlas response.
