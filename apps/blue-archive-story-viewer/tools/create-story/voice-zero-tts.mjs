@@ -908,6 +908,8 @@ export function selectReferenceClips(candidates, args, speaker) {
     throw new Error("No usable reference clips found");
   }
 
+  const maximum = args.provider === "gufo" ? Math.min(args.referenceMax, 29.9) : args.referenceMax;
+  const gap = args.provider === "gufo" ? Number(args.referenceGap ?? 0.8) : 0;
   const selected = [];
   const usedCategories = new Set();
   let totalDuration = 0;
@@ -915,7 +917,7 @@ export function selectReferenceClips(candidates, args, speaker) {
   for (const candidate of candidates) {
     if (totalDuration >= args.referenceMin) break;
     if (usedCategories.has(candidate.category)) continue;
-    if (totalDuration + candidate.duration > args.referenceMax) continue;
+    if (totalDuration + candidate.duration + selected.length * gap > maximum) continue;
     selected.push(candidate);
     usedCategories.add(candidate.category);
     totalDuration += candidate.duration;
@@ -924,15 +926,17 @@ export function selectReferenceClips(candidates, args, speaker) {
   for (const candidate of candidates) {
     if (totalDuration >= args.referenceMin) break;
     if (selected.includes(candidate)) continue;
-    if (totalDuration + candidate.duration > args.referenceMax) continue;
+    if (totalDuration + candidate.duration + selected.length * gap > maximum) continue;
     selected.push(candidate);
     totalDuration += candidate.duration;
   }
 
   if (totalDuration < args.referenceMin && candidates.length > 0) {
     if (selected.length === 0) {
-      selected.push(candidates[0]);
-      totalDuration = candidates[0].duration;
+      const fallback = candidates.find(candidate => candidate.duration <= maximum);
+      if (!fallback) throw new Error(`No reference clips fit the ${maximum}s limit for ${speaker}`);
+      selected.push(fallback);
+      totalDuration = fallback.duration;
     }
     console.warn(
       `[警告] ${speaker} 的可用参考音共 ${totalDuration.toFixed(3)}s，` +

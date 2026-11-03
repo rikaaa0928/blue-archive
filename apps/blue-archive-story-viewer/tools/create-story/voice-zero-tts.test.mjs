@@ -273,3 +273,10 @@ test("other chapters reuse the centralized voice without restoring their old ref
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("GUFO automatic references respect the 30 second limit including gaps", () => {
+  const clips = [candidate("hall", 17.106), candidate("affection", 15.071, "好感度"), candidate("short", 12.1)];
+  const selected = selectReferenceClips(clips, args({ provider: "gufo", referenceGap: 0.8 }), "츠무기 이벤트");
+  assert.deepEqual(selected.map(clip => clip.baseName), ["hall"]);
+  assert.deepEqual(selectReferenceClips(clips, args(), "츠무기 이벤트").map(clip => clip.baseName), ["hall", "affection"]);
+});
