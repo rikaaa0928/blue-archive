@@ -1,3 +1,4 @@
+import { normalizeVoiceCatalogSummary, summarizeVoiceCatalog } from "../../../create-story/gamekee-voice-summary.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,7 +11,6 @@ import {
 } from "../../../create-story/ba-character-catalog.mjs";
 import { inspectGlobalStoryAvailability } from "../../../create-story/ba-l10n-translations.mjs";
 import {
-  extractVoiceLines,
   fetchCharacterList,
   fetchContentJson,
   searchCharacter,
@@ -606,7 +606,7 @@ async function inspectSeriesSpeakers(allRows, logger = console) {
     }
 
     const contentId = String(remoteChar.content_id);
-    let contentSummary = cache.content?.[contentId];
+    let contentSummary = normalizeVoiceCatalogSummary(cache.content?.[contentId]);
     if (
       contentSummary?.checkedAt &&
       Date.now() - Date.parse(contentSummary.checkedAt) >= 7 * 24 * 60 * 60 * 1000
@@ -619,14 +619,10 @@ async function inspectSeriesSpeakers(allRows, logger = console) {
       );
       try {
         const content = await fetchContentJson(contentId);
-        const voiceLines = extractVoiceLines(content).filter(
-          line => String(line.audioJp ?? "").trim() && String(line.textJp ?? "").trim(),
-        );
-        contentSummary = {
+        contentSummary = summarizeVoiceCatalog(content, {
           checkedAt: nowIso(),
           matchedCharacterName: remoteChar.name,
-          voiceLinesCount: voiceLines.length,
-        };
+        });
         cache.content = { ...(cache.content ?? {}), [contentId]: contentSummary };
       } catch {
         contentSummary = {

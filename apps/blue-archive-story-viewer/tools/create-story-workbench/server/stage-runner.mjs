@@ -1,3 +1,4 @@
+import { normalizeVoiceCatalogSummary, summarizeVoiceCatalog } from "../../create-story/gamekee-voice-summary.mjs";
 import { enterVoiceOutput, withVoiceOutput, hasVoiceOutputContext, runVoiceOutputOperations } from "./lib/voice-outputs.mjs";
 import { voiceScriptProfile, voiceScriptRulesVersion } from "../../create-story/voice-script-rules.mjs";
 import { inferCollectiveSpeakers } from "../../create-story/collective-speaker-inference.mjs";
@@ -15,7 +16,6 @@ import {
   inspectGlobalStoryAvailability,
 } from "../../create-story/ba-l10n-translations.mjs";
 import {
-  extractVoiceLines,
   fetchCharacterList,
   fetchContentJson,
   searchCharacter,
@@ -519,7 +519,7 @@ async function scanVoiceAvailability(story, { skipVoiced = false } = {}) {
       continue;
     }
     const contentId = String(remoteCharacter.content_id);
-    let contentSummary = cache.content?.[contentId];
+    let contentSummary = normalizeVoiceCatalogSummary(cache.content?.[contentId]);
     if (
       contentSummary?.checkedAt &&
       Date.now() - Date.parse(contentSummary.checkedAt) >= 7 * 24 * 60 * 60 * 1000
@@ -544,14 +544,7 @@ async function scanVoiceAvailability(story, { skipVoiced = false } = {}) {
         }
         throw error;
       }
-      const voiceLines = extractVoiceLines(
-        Array.isArray(content?.baseData) ? content.baseData : content,
-      );
-      contentSummary = {
-        checkedAt: nowIso(),
-        voiceLineCount: voiceLines.length,
-        japaneseAudioCount: voiceLines.filter(line => line.audioJp).length,
-      };
+      contentSummary = summarizeVoiceCatalog(content, { checkedAt: nowIso() });
       cache.content ??= {};
       cache.content[contentId] = contentSummary;
       writeJsonAtomic(cachePath, cache);
