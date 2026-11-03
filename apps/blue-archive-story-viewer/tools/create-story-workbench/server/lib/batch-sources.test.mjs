@@ -60,3 +60,16 @@ test('runner rereads source edits before each chapter and passes them to prepara
     fs.rmSync(file, { force: true });
   }
 });
+
+test('a later automatic global import does not replace an earlier explicit JP choice when inheriting', () => {
+  const batch = fixture();
+  batch.items = [batch.items[1]];
+  const sourceInfo = identity => identity.storyId === '999999999931'
+    ? { prepared: true, sourceMode: 'jp', choiceMode: 'jp' }
+    : identity.storyId === '999999999932'
+      ? { prepared: true, sourceMode: 'global', choiceMode: null }
+      : { prepared: false, sourceMode: null };
+  assert.equal(describeBatchSource(batch, batch.items[0], sourceInfo).effectiveSourceMode, 'jp');
+  const manualGlobal = identity => identity.storyId === '999999999932' ? { prepared: true, sourceMode: 'global', choiceMode: 'global' } : sourceInfo(identity);
+  assert.equal(describeBatchSource(batch, batch.items[0], manualGlobal).effectiveSourceMode, 'global');
+});
