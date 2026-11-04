@@ -6548,3 +6548,33 @@
   armorType: HeavyArmor
   bulletType: Explosion
   weapon: SR
+# 本地人工修订（2026-11-04）：用户指定“纺”为项目首选译名，并非官方译名声明。
+# 繁中游戏文本：椎名紬；GameKee 主名：䌷（content_id=620940）。同步上游时保留此选择。
+# 学生 ID / CH0252 对应关系：https://schaledb.com/data/jp/students.json
+- id: 10152
+  familyName:
+    cn: 椎名
+    jp: 椎名
+    tw: 椎名
+    en: Shiina
+  name:
+    cn: 纺
+    jp: ツムギ
+    tw: 紬
+    en: Tsumugi
+    kr: 츠무기
+  nickname:
+    - 䌷
+    - 紬
+  birthday:
+    month: 3
+    day: 11
+  club: 神秘学研究会
+  clubCode: OccultClub
+  affiliation: 狂猎
+  schoolCode: WildHunt
+  rarity: 3
+  type: Striker
+  armorType: Unarmed
+  bulletType: Pierce
+  weapon: SMG
