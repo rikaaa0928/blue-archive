@@ -111,3 +111,21 @@ test("keeps the legacy baseData voice parser", () => {
     "//example.test/legacy.ogg",
   );
 });
+
+test("extracts NPC audio with per-clip language labels instead of tabs", () => {
+  const content = [{ type: "audio-info", data: {
+    title: "台词语音（编辑中）", tabs: [], isShowTabs: false,
+    list: [{ title: editor("np0035_academy_in_1"), filterTabKey: null, content: [
+      { name: editor("日配"), audio: "//example.test/plana-jp.ogg", desc: editor("おかえりなさい、先生。", "お仕事を選んでください。") },
+      { name: editor("中配"), audio: "", desc: editor("暂未实装") },
+      { name: editor("韩配"), audio: "//example.test/plana-kr.ogg", desc: editor("선생님") },
+    ] }],
+  } }];
+  const lines = extractVoiceLines(content);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].name, "np0035_academy_in_1");
+  assert.equal(lines[0].audioJp, "//example.test/plana-jp.ogg");
+  assert.equal(lines[0].textJp, "おかえりなさい、先生。\nお仕事を選んでください。");
+  assert.equal(lines[0].textCn, "");
+  assert.deepEqual(extractVoiceLines([{ type: "audio-info", data: { tabs: [], list: [{title: editor("unknown"), content:[{name:editor("韩配"), audio:"//example.test/kr.ogg",desc:editor("한국어")}]}] } }]), []);
+});

@@ -425,17 +425,25 @@ export function extractIllustratedBookVoiceLines(content) {
         .map(tab => String(tab.key)),
     );
     for (const group of section.list ?? []) {
-      if (!japaneseTabKeys.has(String(group.filterTabKey))) continue;
+      const japaneseGroup = japaneseTabKeys.has(String(group.filterTabKey));
+      if (!japaneseGroup && (section.tabs ?? []).length > 0) continue;
+      const groupTitle = richTextParagraphs(group.title)[0] ??
+        (typeof group.title === "string" ? group.title.trim() : "");
       for (const item of group.content ?? []) {
+        const itemName = richTextParagraphs(item?.name)[0] ?? "";
+        // Some NPC pages put language labels inside each clip, without tabs.
+        if (!japaneseGroup && normalizeText(itemName) !== normalizeText("日配")) continue;
         const audioJp = String(item?.audio ?? "").trim();
-        const name = richTextParagraphs(item?.name)[0] ?? "";
-        const [textJp = "", textCn = ""] = richTextParagraphs(item?.desc);
+        const name = japaneseGroup ? itemName : groupTitle;
+        const paragraphs = richTextParagraphs(item?.desc);
+        const textJp = japaneseGroup ? paragraphs[0] ?? "" : paragraphs.join("\n");
+        const textCn = japaneseGroup ? paragraphs[1] ?? "" : "";
         if (!name || !textJp) continue;
         const identity = audioJp || `${name}\u0000${textJp}`;
         if (seen.has(identity)) continue;
         seen.add(identity);
         voiceLines.push({
-          category: String(group.title ?? "").trim() || "未分类",
+          category: (japaneseGroup ? groupTitle : String(section.title ?? "").trim()) || "未分类",
           name,
           textJp,
           textCn,
