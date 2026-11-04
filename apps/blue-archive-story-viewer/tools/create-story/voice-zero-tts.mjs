@@ -1,3 +1,5 @@
+import { presidentVoiceReference } from './president-voice.mjs';
+import { isFakePresident, fakePresidentEffectVersion, applyFakePresidentAudio } from './fake-president-audio.mjs';
 import { splitGufoTtsLines } from "./gufo-text-segments.mjs";
 import { gufoNpcReference } from "./npc-reference.mjs";
 import { requestGufoSpeech } from "./gufo-api-client.mjs";
@@ -965,7 +967,14 @@ function getAudioDuration(audioPath) {
   return Number.isFinite(duration) ? duration : 0;
 }
 
-function prepareReferenceAudio({ args, speaker, characterName, manifest }) {
+export function prepareReferenceAudio({ args, speaker, characterName, manifest }) {
+  const custom = presidentVoiceReference(speaker, args.characterRoot || defaultCharacterRoot);
+  if (custom && manualReferenceSelection(args, speaker).length === 0) {
+    const previous = manifest.references[speaker];
+    return manifest.references[speaker] = {
+      ...(previous?.audioFingerprint === custom.audioFingerprint ? previous : {}), ...custom,
+    };
+  }
   if (speaker === npcSpeakerKey) {
     return prepareNpcReferenceAudio({ args, speaker, characterName, manifest });
   }
@@ -1211,7 +1220,7 @@ async function uploadCurrentReference(args, reference) {
   form.append("name", name);
   form.append("description", `Blue Archive reference voice for ${reference.speaker}; audio sha256 ${reference.audioFingerprint}`);
   form.append("reference_text", zeroTtsRequestText(reference.referenceText));
-  form.append("audio", new Blob([audioBytes], { type: "audio/mpeg" }), path.basename(reference.audioPath));
+  form.append("audio", new Blob([audioBytes], { type: path.extname(reference.audioPath).toLowerCase() === ".wav" ? "audio/wav" : "audio/mpeg" }), path.basename(reference.audioPath));
   const listData = await apiRequest(args, "/voices");
   const voices = Array.isArray(listData) ? listData : listData?.items || [];
   const existingVoice = voices.find(voice => voice.referenceId === currentVoice?.referenceId && voice.name === name) || voices.find(voice => voice.name === name);
@@ -1540,6 +1549,7 @@ export async function pollSingleTask({ args, task, storyId }) {
     task.status === "COMPLETED" &&
     completedAudioExists &&
     npcEffectCurrent &&
+    (!isFakePresident(task) || task.audioEffectVersion === fakePresidentEffectVersion) &&
     !args.force
   ) {
     return { active: 0, failed: false };
@@ -1668,17 +1678,32 @@ async function downloadTaskAudio({ args, task, storyId }) {
     (task.downloadedTaskId && task.downloadedTaskId !== task.taskId) ||
     (task.speaker === npcSpeakerKey &&
       task.audioEffectVersion !== npcAudioEffectVersion) ||
+    (isFakePresident(task) && task.audioEffectVersion !== fakePresidentEffectVersion) ||
     args.force
   ) {
     fs.mkdirSync(path.dirname(audioPath), { recursive: true });
-    const bytes = task.provider === "gufo"
+    const sourcePath = `${audioPath}.source.wav`;
+    const reuseSource = isFakePresident(task) && task.audioEffectSourceTaskId === task.taskId && fs.existsSync(sourcePath) && !args.force;
+    const bytes = reuseSource ? fs.readFileSync(sourcePath) : task.provider === "gufo"
       ? await requestGufoSpeech({ ...task.synthesis, text: taskGeneratedText(task), apiKey: process.env.GUFO_API_KEY || "" })
       : Buffer.from(await (await apiRequest(args, `/tasks/${task.taskId}/download`)).arrayBuffer());
     const rawAudioPath = `${audioPath}.${task.taskId}.raw.mp3`;
     const temporaryAudioPath = `${audioPath}.${task.taskId}.part.mp3`;
     try {
       fs.writeFileSync(rawAudioPath, bytes);
-      if (task.speaker === npcSpeakerKey) {
+      if (isFakePresident(task)) {
+        const sourceTemporary = `${sourcePath}.${task.taskId}.part.wav`;
+        try {
+          childProcess.execFileSync("ffmpeg", ["-v", "error", "-y", "-i", rawAudioPath, "-c:a", "pcm_s16le", sourceTemporary]);
+          fs.renameSync(sourceTemporary, sourcePath);
+        } finally { fs.rmSync(sourceTemporary, { force: true }); }
+        const effect = applyFakePresidentAudio(sourcePath, temporaryAudioPath, { storyId, task });
+        task.audioEffectVersion = effect.version;
+        task.audioEffectSeed = effect.seed;
+        task.audioEffectParameters = effect.parameters;
+        task.audioEffectSourcePath = sourcePath;
+        task.audioEffectSourceTaskId = task.taskId;
+      } else if (task.speaker === npcSpeakerKey) {
         const effect = buildNpcAudioEffect({ args, storyId, task });
         applyNpcAudioEffect(rawAudioPath, temporaryAudioPath, effect.filter);
         task.audioEffectVersion = npcAudioEffectVersion;
@@ -1694,6 +1719,7 @@ async function downloadTaskAudio({ args, task, storyId }) {
       }
       fs.renameSync(temporaryAudioPath, audioPath);
       task.audioSourceRevision = crypto.randomUUID();
+      if (isFakePresident(task)) task.needsPublish = true;
     } finally {
       fs.rmSync(rawAudioPath, { force: true });
       fs.rmSync(temporaryAudioPath, { force: true });

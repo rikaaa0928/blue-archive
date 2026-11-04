@@ -1,3 +1,4 @@
+import { presidentVoiceProfile, presidentVoiceReference } from '../../create-story/president-voice.mjs';
 import { normalizeVoiceCatalogSummary, summarizeVoiceCatalog } from "../../create-story/gamekee-voice-summary.mjs";
 import { enterVoiceOutput, withVoiceOutput, hasVoiceOutputContext, runVoiceOutputOperations } from "./lib/voice-outputs.mjs";
 import { voiceScriptProfile, voiceScriptRulesVersion } from "../../create-story/voice-script-rules.mjs";
@@ -508,6 +509,11 @@ async function scanVoiceAvailability(story, { skipVoiced = false } = {}) {
   const characterNameFor = playerCharacterNameByKey();
   const items = [];
   for (const stableKey of stableKeys) {
+    const custom = presidentVoiceReference(stableKey, path.join(localFilesRoot, "ba-characters"));
+    if (custom) {
+      items.push({ stableKey, characterName: custom.characterName, available: true, reason: custom.source, voiceLineCount: 1, japaneseAudioCount: 1 });
+      continue;
+    }
     const characterName = characterNameFor(stableKey);
     if (!characterName) {
       items.push({ stableKey, characterName: "", available: false, reason: "player-character-unresolved" });
@@ -748,7 +754,7 @@ function ensureProductionCharacterResources(production) {
   for (const stableKey of stableKeys) {
     const item = production.voice.speakers.items.find(candidate =>
       candidate.resolution?.type === "character" && candidate.resolution.stableKey === stableKey);
-    const characterName = String(item?.resolution?.characterName || characterNameFor(stableKey)).trim();
+    const characterName = String(presidentVoiceProfile(stableKey)?.characterName || item?.resolution?.characterName || characterNameFor(stableKey)).trim();
     if (!characterName) throw new Error(`Cannot resolve a Chinese character name for ${stableKey}`);
     const characterDirectory = path.join(localFilesRoot, "ba-characters", characterName);
     if (!fs.existsSync(characterDirectory)) {

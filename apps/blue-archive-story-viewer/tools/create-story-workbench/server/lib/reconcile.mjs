@@ -1,3 +1,4 @@
+import { presidentVoiceProfile, presidentVoiceReference } from '../../../create-story/president-voice.mjs';
 import { configuredPath, scenarioSchemaPath } from "../../../create-story/local-paths.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -188,7 +189,7 @@ export function inspectResources(story, workspaceId = null) {
       }
       const characterId = getPlayerCharacterId(stableSpeaker);
       const row = rowById.get(characterId);
-      const characterName = String(row?.NameCN || row?.NameJP || "");
+      const characterName = String(presidentVoiceProfile(stableSpeaker)?.characterName || row?.NameCN || row?.NameJP || "");
       const resourceDirectory = characterName ? path.join(characterRoot, characterName) : "";
       const voiceDirectory = resourceDirectory ? path.join(resourceDirectory, "语音") : "";
       const resourceReady = Boolean(
@@ -215,6 +216,7 @@ export function inspectResources(story, workspaceId = null) {
         manualClipNames.length === preparedClipNames.length &&
         manualClipNames.every((name, index) => name === preparedClipNames[index])
       );
+      const custom = manualClipNames.length === 0 ? presidentVoiceReference(stableSpeaker, characterRoot) : null;
       speakers.set(speakerKey, {
         speakerKr: stableSpeaker,
         sourceSpeakerKr: dialogueSpeaker,
@@ -223,10 +225,10 @@ export function inspectResources(story, workspaceId = null) {
         resourceDirectory,
         resourceReady,
         referenceReady: Boolean(
-          referenceManifest && fs.existsSync(referenceManifest) && manualSelectionMatches,
+          custom || (referenceManifest && fs.existsSync(referenceManifest) && manualSelectionMatches),
         ),
         referenceManifest,
-        selectedClipCount: preparedClipNames.length,
+        selectedClipCount: custom ? 1 : preparedClipNames.length,
         selectionSource: manualClipNames.length > 0 ? "manual" : "automatic",
         resolution: row ? "player-character-table" : "unresolved",
         manualSelectionAvailable: true,

@@ -1,3 +1,5 @@
+import { presidentVoiceProfile } from './president-voice.mjs';
+
 export function parseScenarioScriptSpeakers(unitOrScript) {
   const script = typeof unitOrScript === "string"
     ? unitOrScript
@@ -82,6 +84,7 @@ export function isUnknownScenarioSpeaker(speaker) {
 }
 
 export function isAnonymousScenarioSpeaker(speaker) {
+  if (presidentVoiceProfile(speaker)) return false;
   const normalized = String(speaker ?? "")
     .normalize("NFKC")
     .replace(/\s+/gu, "");

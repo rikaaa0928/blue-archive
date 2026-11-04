@@ -1,3 +1,4 @@
+import { presidentVoiceProfile } from './president-voice.mjs';
 import { searchCharacter } from "./download-ba-character.mjs";
 import { configuredPath, globalTableDirectory, scenarioSchemaPath } from "./local-paths.mjs";
 import crypto from "crypto";
@@ -910,7 +911,7 @@ export function attachLocalCharacterResources(
   const result = new Map();
   for (const [speaker, resolved] of roster) {
     const characterName = String(
-      overrides[speaker] || resolved.translationName || "",
+      overrides[speaker] || presidentVoiceProfile(speaker)?.characterName || resolved.translationName || "",
     ).trim();
     const characterDirectory = path.join(characterRoot, characterName);
     if (!characterName || !fs.existsSync(characterDirectory)) {

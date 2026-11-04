@@ -1,3 +1,4 @@
+import { presidentVoiceReference } from '../../../create-story/president-voice.mjs';
 import { normalizeVoiceCatalogSummary, summarizeVoiceCatalog } from "../../../create-story/gamekee-voice-summary.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -572,6 +573,12 @@ async function inspectSeriesSpeakers(allRows, logger = console) {
   const entries = [...lineCountBySpeaker.entries()];
   for (let i = 0; i < entries.length; i++) {
     const [speakerKr, lineCount] = entries[i];
+    const custom = presidentVoiceReference(speakerKr, path.join(localFilesRoot, "ba-characters"));
+    if (custom) {
+      readySpeakers.push({ speakerKr, lineCount, nameCn: custom.characterName, voiceCount: 1, localReady: true, source: "local-cache" });
+      logger.log(`[speakers] (${i + 1}/${entries.length}) ${speakerKr} -> ✅ 用户提供的会长参考音 (8.42s)`);
+      continue;
+    }
     if (isUnknownScenarioSpeaker(speakerKr)) {
       humanReviewSpeakers.push({
         speakerKr,
