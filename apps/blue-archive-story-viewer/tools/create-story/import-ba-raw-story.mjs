@@ -1,4 +1,4 @@
-import { scenarioSchemaPath } from "./local-paths.mjs";
+import { globalScenarioSchemaPath, scenarioSchemaPath } from "./local-paths.mjs";
 import fs from "fs";
 import path from "path";
 import url from "url";
@@ -7,6 +7,7 @@ import { applyStoryTextJpVoiceOverrides } from "./shared-config.mjs";
 import {
   loadBaL10nStory,
   isGlobalNonDialogueStory,
+  supplementFromGlobalScenarioTable,
   supplementMissingTranslations,
 } from "./ba-l10n-translations.mjs";
 import {
@@ -176,6 +177,7 @@ function parseArgs(argv) {
   const args = {
     storyId: "",
     schema: defaultSchemaPath,
+    globalSchema: globalScenarioSchemaPath(),
     scenarioModeSchema: "",
     mergeMainEpisode: true,
     type: "main",
@@ -209,6 +211,9 @@ function parseArgs(argv) {
       case "--schema":
       case "--input":
         args.schema = readOptionValue(argv, ++index, arg);
+        break;
+      case "--global-schema":
+        args.globalSchema = readOptionValue(argv, ++index, arg);
         break;
       case "--scenario-mode-schema":
         args.scenarioModeSchema = readOptionValue(argv, ++index, arg);
@@ -630,12 +635,27 @@ async function main() {
   } else if (args.sourceMode === "auto") {
     args.requireBaL10n = false;
   }
+  let globalTableSupplement;
+  if (args.useBaL10n && !args.baL10nInput && args.globalSchema) {
+    globalTableSupplement = supplementFromGlobalScenarioTable(content, sourceGroupIds, {
+      glSchemaPath: resolveInputPath(args.globalSchema),
+    });
+    if (
+      globalTableSupplement &&
+      (globalTableSupplement.stats.filled.TextTw > 0 || globalTableSupplement.nonDialogueGlobal)
+    ) {
+      args.requireBaL10n = false;
+    }
+  }
   const baL10n = await supplementFromBaL10n(args, content, sourceGroupIds);
   const hasGlobalText = content.some(row => row.TextTw || row.TextCn);
-  const hasGlobalSource = hasGlobalText || Boolean(baL10n?.nonDialogueGlobal);
+  const hasGlobalSource =
+    hasGlobalText ||
+    Boolean(globalTableSupplement?.nonDialogueGlobal) ||
+    Boolean(baL10n?.nonDialogueGlobal);
   if (args.sourceMode === "global" && !hasGlobalSource) {
     throw new Error(
-      `Story ${args.storyId} has no Traditional/Simplified Chinese text in Global data source (ba-l10n). Use --source-mode jp instead.`,
+      `Story ${args.storyId} has no Traditional/Simplified Chinese text in Global data source (GL table or ba-l10n). Use --source-mode jp instead.`,
     );
   }
   const resolvedSourceMode = args.sourceMode === "jp"

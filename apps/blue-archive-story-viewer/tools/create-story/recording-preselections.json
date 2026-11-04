@@ -664,6 +664,82 @@
       "selectionGroup": 18
     }
   ],
+  "eventStory/10034020": [
+    {
+      "storyIndex": 27,
+      "selectionGroup": 1
+    },
+    {
+      "storyIndex": 30,
+      "selectionGroup": 3
+    },
+    {
+      "storyIndex": 100,
+      "selectionGroup": 5
+    },
+    {
+      "storyIndex": 140,
+      "selectionGroup": 7
+    },
+    {
+      "storyIndex": 162,
+      "selectionGroup": 9
+    },
+    {
+      "storyIndex": 179,
+      "selectionGroup": 0
+    },
+    {
+      "storyIndex": 192,
+      "selectionGroup": 11
+    },
+    {
+      "storyIndex": 207,
+      "selectionGroup": 13
+    },
+    {
+      "storyIndex": 233,
+      "selectionGroup": 15
+    },
+    {
+      "storyIndex": 244,
+      "selectionGroup": 0
+    },
+    {
+      "storyIndex": 255,
+      "selectionGroup": 17
+    }
+  ],
+  "eventStory/10034030": [
+    {
+      "storyIndex": 10,
+      "selectionGroup": 1
+    },
+    {
+      "storyIndex": 31,
+      "selectionGroup": 3
+    },
+    {
+      "storyIndex": 58,
+      "selectionGroup": 5
+    },
+    {
+      "storyIndex": 69,
+      "selectionGroup": 7
+    },
+    {
+      "storyIndex": 123,
+      "selectionGroup": 9
+    },
+    {
+      "storyIndex": 155,
+      "selectionGroup": 11
+    },
+    {
+      "storyIndex": 191,
+      "selectionGroup": 13
+    }
+  ],
   "eventStory/10055005": [
     {
       "storyIndex": 97,

@@ -1,5 +1,5 @@
 import { searchCharacter } from "./download-ba-character.mjs";
-import { configuredPath, scenarioSchemaPath } from "./local-paths.mjs";
+import { configuredPath, globalTableDirectory, scenarioSchemaPath } from "./local-paths.mjs";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -152,6 +152,28 @@ export function getPlayerCharacterId(koreanName) {
   return xxhash.h32(String(koreanName), 0).toNumber();
 }
 
+function mergeRegionalCharacterRows(primaryRows, globalRows = []) {
+  if (!globalRows.length) return primaryRows;
+  const byId = new Map();
+  for (const row of globalRows) {
+    byId.set(Number(row.CharacterName), { ...row });
+  }
+  for (const row of primaryRows) {
+    const id = Number(row.CharacterName);
+    const gl = byId.get(id);
+    if (!gl) {
+      byId.set(id, { ...row });
+      continue;
+    }
+    const merged = { ...gl, ...row };
+    for (const field of ["NameTW", "NicknameTW", "NameEN", "NicknameEN", "NameTH", "NicknameTH"]) {
+      if (!merged[field] && gl[field]) merged[field] = gl[field];
+    }
+    byId.set(id, merged);
+  }
+  return [...byId.values()];
+}
+
 function readLocalCharacterTable() {
   if (!fs.existsSync(defaultCharacterTablePath)) {
     throw new Error(
@@ -160,18 +182,13 @@ function readLocalCharacterTable() {
       "BA_CHARACTER_NAME_SCHEMA_PATH.",
     );
   }
-  const payload = JSON.parse(
-    fs.readFileSync(defaultCharacterTablePath, "utf8"),
-  );
-  const records = Array.isArray(payload)
-    ? payload
-    : payload.content ?? payload.DataList;
-  if (!Array.isArray(records)) {
-    throw new Error(
-      `${defaultCharacterTablePath} must be an array or contain content[]`,
-    );
+  const primaryRows = readCharacterTableFile(defaultCharacterTablePath);
+  if (process.env.BA_CHARACTER_NAME_SCHEMA_PATH) {
+    return primaryRows;
   }
-  return records.map(record => record?.Bytes ?? record);
+  const globalCharPath = path.join(globalTableDirectory(), "ScenarioCharacterNameDBSchema.json");
+  const globalRows = fs.existsSync(globalCharPath) ? readCharacterTableFile(globalCharPath) : [];
+  return mergeRegionalCharacterRows(primaryRows, globalRows);
 }
 
 function readCharacterTableFile(tablePath) {
@@ -448,6 +465,9 @@ export function enrichAndMergeCharacterRows(localRows, playerRows, students, cha
     if (rawRow.SmallPortrait) merged.SmallPortrait = rawRow.SmallPortrait;
     if (rawRow.NameJP) merged.NameJP = rawRow.NameJP;
     if (rawRow.NicknameJP) merged.NicknameJP = rawRow.NicknameJP;
+    for (const field of ["NameTW", "NicknameTW", "NameEN", "NicknameEN", "NameTH", "NicknameTH"]) {
+      if (rawRow[field]) merged[field] = rawRow[field];
+    }
     if (!String(merged.NameCN ?? "").trim() && merged.NameJP) {
       const mappedCn = nameJpToCn.get(String(merged.NameJP).trim());
       if (mappedCn) merged.NameCN = mappedCn;
@@ -507,11 +527,17 @@ export function syncPlayerExcelTablesFromUnpacked() {
   const students = fs.existsSync(playerStudentsYamlPath) ? readPlayerStudents() : [];
   const offlineAssetCacheDir = path.join(appRoot, ".local-files", "offline-render", "asset-cache");
   const synced = [];
+  const globalSchemaDir = globalTableDirectory();
   for (const spec of tableSpecs) {
     const schemaPath = path.join(schemaDir, spec.schemaFile);
+    const globalSchemaPath = path.join(globalSchemaDir, spec.schemaFile);
     const excelPath = path.join(playerDataDir, spec.excelFile);
-    if (!fs.existsSync(schemaPath) && (!spec.isCharacterTable || !fs.existsSync(excelPath))) continue;
-    const localRows = fs.existsSync(schemaPath) ? readCharacterTableFile(schemaPath) : [];
+    if (!fs.existsSync(schemaPath) && !fs.existsSync(globalSchemaPath) && (!spec.isCharacterTable || !fs.existsSync(excelPath))) continue;
+    const jpRows = fs.existsSync(schemaPath) ? readCharacterTableFile(schemaPath) : [];
+    const glRows = fs.existsSync(globalSchemaPath) ? readCharacterTableFile(globalSchemaPath) : [];
+    const localRows = spec.isCharacterTable
+      ? mergeRegionalCharacterRows(jpRows, glRows)
+      : [...glRows, ...jpRows];
     const existingRows = fs.existsSync(excelPath)
       ? readCharacterTableFile(excelPath)
       : [];

@@ -13,8 +13,8 @@
         >
           {{
             maintenance?.syncGameData?.status === "running"
-              ? "⏳ 正在拉取新游戏资源…"
-              : "🔄 拉取新游戏资源（更新 APK 与剧情表）"
+              ? "⏳ 正在拉取日服 + 国际服资源…"
+              : "🔄 拉取新游戏资源（同步日服 + 国际服剧情表）"
           }}
         </button>
         <button
@@ -47,7 +47,7 @@
       <article v-if="maintenance?.syncGameData?.status !== 'idle'" class="maintenance-card">
         <header>
           <div>
-            <strong>🔄 拉取新游戏资源（容器解包最新日服 ExcelDB 与剧情表）</strong>
+            <strong>🔄 拉取新游戏资源（容器解包最新日服 JP + 国际服 GL ExcelDB 与剧情表）</strong>
             <span :class="['badge', statusBadgeClass(maintenance.syncGameData.status)]">
               {{ statusText(maintenance.syncGameData.status) }}
             </span>
@@ -60,7 +60,11 @@
           {{ maintenance.syncGameData.error }}
         </p>
         <p v-else-if="maintenance.syncGameData.summary" class="ok-copy">
-          已完成同步：当前共 {{ maintenance.syncGameData.summary.catalogSummary?.totalEvents }} 个活动、{{
+          已完成日服 + 国际服同步：当前共 {{ maintenance.syncGameData.summary.catalogSummary?.totalEvents }} 个活动（国际服已实装 {{
+            maintenance.syncGameData.summary.catalogSummary?.globalEvents ?? 0
+          }} 个，仅日服 {{
+            maintenance.syncGameData.summary.catalogSummary?.jpOnlyEvents ?? 0
+          }} 个）、{{
             maintenance.syncGameData.summary.catalogSummary?.totalMainChapters
           }}
           个主线章节（{{ maintenance.syncGameData.summary.catalogSummary?.totalMainEpisodes }} 话）。
@@ -142,6 +146,18 @@
                 <span class="badge ready">Event {{ ev.eventId }}</span>
                 <span v-if="ev.isReturn" class="badge">复刻 (原 {{ ev.originalEventId }})</span>
                 <span class="badge">目录 {{ ev.directoryId }}</span>
+                <span
+                  :class="['badge', ev.globalStatus === 'full' ? 'completed' : ev.globalStatus === 'partial' ? 'ready' : '']"
+                  :title="ev.inGlobalEventTable ? `国际服官方活动表已实装${ev.globalOpenTime ? ' (' + ev.globalOpenTime.slice(0, 10) + ')' : ''}` : '国际服官方活动表暂未实装'"
+                >
+                  {{
+                    ev.globalStatus === "full"
+                      ? `🌐 国际服已实装 (${ev.globalAvailableCount}/${ev.episodeCount}话)`
+                      : ev.globalStatus === "partial"
+                        ? `🌐 国际服部分可用 (${ev.globalAvailableCount}/${ev.episodeCount}话)`
+                        : "🇯🇵 仅日服"
+                  }}
+                </span>
                 <strong lang="ja">{{ ev.nameJp }}</strong>
                 <span v-if="ev.nameCn" class="catalog-cn-title">· {{ ev.nameCn }}</span>
               </div>
@@ -215,6 +231,17 @@
             <header class="catalog-card-head">
               <div>
                 <span class="badge ready">{{ ch.subType }}</span>
+                <span
+                  :class="['badge', ch.globalStatus === 'full' ? 'completed' : ch.globalStatus === 'partial' ? 'ready' : '']"
+                >
+                  {{
+                    ch.globalStatus === "full"
+                      ? `🌐 国际服已实装 (${ch.globalAvailableCount}/${ch.episodeCount}话)`
+                      : ch.globalStatus === "partial"
+                        ? `🌐 国际服 (${ch.globalAvailableCount}/${ch.episodeCount}话)`
+                        : "🇯🇵 仅日服"
+                  }}
+                </span>
                 <strong>{{ ch.label }}</strong>
               </div>
               <div class="catalog-card-actions">
@@ -400,7 +427,21 @@ const SeriesReportView = defineComponent({
             h("div", { class: "report-col" }, [
               h("h4", "① 剧本与多语言文本源"),
               h("p", `共 ${r.scriptAndSource?.totalEpisodes} 话 · ${r.scriptAndSource?.totalRows} 行原始剧本`),
-              h("p", `国际服繁中覆盖：${r.scriptAndSource?.globalAvailableEpisodes}/${r.scriptAndSource?.totalEpisodes} 话`),
+              r.kind === "event"
+                ? h(
+                    "p",
+                    r.scriptAndSource?.inGlobalEventTable
+                      ? "✅ 国际服官方活动表：已收录"
+                      : "⚠️ 国际服官方活动表：未收录（仅日服）",
+                  )
+                : null,
+              h(
+                "p",
+                `国际服繁中覆盖：${r.scriptAndSource?.globalAvailableEpisodes}/${r.scriptAndSource?.totalEpisodes} 话` +
+                  (r.scriptAndSource?.globalTableAvailableEpisodes !== undefined
+                    ? `（GL 解包表 ${r.scriptAndSource.globalTableAvailableEpisodes} 话）`
+                    : ""),
+              ),
               h("p", `推荐文本管线：${srcModeText}`),
             ]),
             // 2. 说话人与 TTS 参考语音
@@ -589,7 +630,7 @@ async function pollMaintenance() {
 async function triggerSyncGameData() {
   if (
     !window.confirm(
-      "将在 Docker 容器内连接日服官方目录，检查/下载最新 APK 与 ExcelDB.db 并解包 12 张剧情与配置表。确认继续？",
+      "将在容器内依次连接日服 (JP) 与国际服 (GL) 官方目录，检查/下载最新 APK 与 ExcelDB.db，解包 12 张剧情与配置表并确认各活动国际服数据。确认继续？",
     )
   ) {
     return;

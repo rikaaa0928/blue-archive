@@ -1,6 +1,8 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import xxhash from "xxhashjs";
+import { globalScenarioSchemaPath, globalTableDirectory } from "./local-paths.mjs";
 
 const defaultSourceKind = "normal";
 const defaultBaseUrl = "https://ba-l10n.cnfast.top";
@@ -317,12 +319,330 @@ export function isGlobalNonDialogueStory(rows) {
   );
 }
 
+const GLOBAL_SUMMARY_SCHEMA_VERSION = 1;
+let cachedGlobalSummary = null;
+let cachedGlobalSummaryKey = "";
+let cachedGlobalRowsByGroup = null;
+let cachedGlobalRowsKey = "";
+
+function cleanGlobalTableText(value) {
+  const text = String(value ?? "").replace(/#n/gu, "\n").replace(/\r\n?/gu, "\n").trim();
+  if (!text || text.toLowerCase() === "null" || text.toLowerCase() === "undefined") {
+    return "";
+  }
+  return missingTranslationPattern.test(text) ? "" : text;
+}
+
+function fileMtimeMs(filePath) {
+  try {
+    return fs.existsSync(filePath) ? Math.floor(fs.statSync(filePath).mtimeMs) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function buildOrLoadGlobalStorySummary(glTableDir = globalTableDirectory()) {
+  const resolvedDir = path.resolve(glTableDir);
+  const scriptPath = path.join(resolvedDir, "ScenarioScriptDBSchema.json");
+  if (!fs.existsSync(scriptPath)) {
+    return null;
+  }
+  const seasonPath = path.join(resolvedDir, "EventContentSeasonDBSchema.json");
+  const eventScenarioPath = path.join(resolvedDir, "EventContentScenarioDBSchema.json");
+  const localizePath = path.join(resolvedDir, "LocalizeDBSchema.json");
+  const summaryPath = path.join(resolvedDir, "gl-story-summary.json");
+
+  const sourceFingerprint = [
+    scriptPath,
+    fileMtimeMs(scriptPath),
+    fileMtimeMs(seasonPath),
+    fileMtimeMs(eventScenarioPath),
+    fileMtimeMs(localizePath),
+  ].join(":");
+
+  if (cachedGlobalSummary && cachedGlobalSummaryKey === sourceFingerprint) {
+    return cachedGlobalSummary;
+  }
+
+  if (fs.existsSync(summaryPath)) {
+    try {
+      const diskSummary = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
+      if (
+        diskSummary?.schemaVersion === GLOBAL_SUMMARY_SCHEMA_VERSION &&
+        diskSummary?.sourceFingerprint === sourceFingerprint &&
+        diskSummary?.groups
+      ) {
+        cachedGlobalSummary = diskSummary;
+        cachedGlobalSummaryKey = sourceFingerprint;
+        return diskSummary;
+      }
+    } catch {
+      // Rebuild summary if corrupt or outdated.
+    }
+  }
+
+  const localizeByKey = new Map();
+  if (fs.existsSync(localizePath)) {
+    try {
+      const locRows = JSON.parse(fs.readFileSync(localizePath, "utf8"));
+      for (const rawRow of locRows) {
+        const b = rawRow?.Bytes ?? rawRow;
+        const key = Number(rawRow?.Key ?? b?.Key);
+        if (Number.isFinite(key)) localizeByKey.set(key, b);
+      }
+    } catch {}
+  }
+
+  const eventIdsSet = new Set();
+  const originalEventIdsSet = new Set();
+  const eventOpenTimes = {};
+  const eventNames = {};
+  if (fs.existsSync(seasonPath)) {
+    try {
+      const seasonRows = JSON.parse(fs.readFileSync(seasonPath, "utf8"));
+      for (const rawRow of seasonRows) {
+        const b = rawRow?.Bytes ?? rawRow;
+        const evId = Number(b?.EventContentId);
+        if (!Number.isFinite(evId) || evId <= 0) continue;
+        const origId = Number(b?.OriginalEventContentId || evId);
+        eventIdsSet.add(evId);
+        if (Number.isFinite(origId) && origId > 0) originalEventIdsSet.add(origId);
+        const openTime = String(b?.EventContentOpenTime ?? "").trim();
+        if (openTime && (!eventOpenTimes[evId] || b?.EventContentType === "Stage")) {
+          eventOpenTimes[evId] = openTime;
+        }
+        if (b?.Name) {
+          const hash = xxhash.h32(String(b.Name), 0).toNumber();
+          const loc = localizeByKey.get(hash);
+          if (loc) {
+            const nameEntry = {
+              Jp: cleanGlobalTableText(loc.Jp),
+              Tw: cleanGlobalTableText(loc.Tw),
+              En: cleanGlobalTableText(loc.En),
+              Th: cleanGlobalTableText(loc.Th),
+              Kr: cleanGlobalTableText(loc.Kr),
+            };
+            eventNames[evId] = nameEntry;
+            if (origId && !eventNames[origId]) eventNames[origId] = nameEntry;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const eventScenarioGroups = {};
+  if (fs.existsSync(eventScenarioPath)) {
+    try {
+      const scenarioRows = JSON.parse(fs.readFileSync(eventScenarioPath, "utf8"));
+      const rawByEvent = new Map();
+      for (const rawRow of scenarioRows) {
+        const b = rawRow?.Bytes ?? rawRow;
+        const evId = Number(rawRow?.EventContentId ?? b?.EventContentId);
+        if (!Number.isFinite(evId) || evId <= 0) continue;
+        const list = rawByEvent.get(evId) ?? [];
+        list.push(b);
+        rawByEvent.set(evId, list);
+      }
+      for (const [evId, list] of rawByEvent) {
+        eventScenarioGroups[evId] = [
+          ...new Set(
+            list
+              .sort((a, b) => Number(a?.Order ?? 0) - Number(b?.Order ?? 0))
+              .flatMap(r => r?.ScenarioGroupId ?? [])
+              .map(Number)
+              .filter(gid => gid > 0),
+          ),
+        ];
+      }
+    } catch {}
+  }
+
+  const scriptRows = JSON.parse(fs.readFileSync(scriptPath, "utf8"));
+  const groups = {};
+  const dialogueByGroup = new Set();
+  for (const rawRow of scriptRows) {
+    const row = rawRow?.Bytes ?? rawRow;
+    const gid = Number(row?.GroupId);
+    if (!Number.isFinite(gid) || gid <= 0) continue;
+    let entry = groups[gid];
+    if (!entry) {
+      entry = {
+        rows: 0,
+        twRows: 0,
+        enRows: 0,
+        thRows: 0,
+        jpRows: 0,
+        nonDialogue: false,
+        titleJp: "",
+        titleTw: "",
+        titleEn: "",
+      };
+      groups[gid] = entry;
+    }
+    entry.rows += 1;
+    const textJp = cleanGlobalTableText(row?.TextJp);
+    const textTw = cleanGlobalTableText(row?.TextTw);
+    const textEn = cleanGlobalTableText(row?.TextEn);
+    const textTh = cleanGlobalTableText(row?.TextTh);
+    if (textJp) {
+      entry.jpRows += 1;
+      if (!/^#video/iu.test(textJp)) dialogueByGroup.add(gid);
+    }
+    if (textTw) entry.twRows += 1;
+    if (textEn) entry.enRows += 1;
+    if (textTh) entry.thRows += 1;
+
+    const scriptKr = String(row?.ScriptKr ?? "");
+    const isTitleRow =
+      scriptKr.startsWith("#title;") ||
+      scriptKr.includes(";title;") ||
+      textJp.includes("\n");
+    if (isTitleRow) {
+      if (!entry.titleJp && textJp) entry.titleJp = textJp.replace(/\s+/gu, " ").trim();
+      if (!entry.titleTw && textTw) entry.titleTw = textTw.replace(/\s+/gu, " ").trim();
+      if (!entry.titleEn && textEn) entry.titleEn = textEn.replace(/\s+/gu, " ").trim();
+    }
+  }
+
+  for (const [gidStr, entry] of Object.entries(groups)) {
+    const gid = Number(gidStr);
+    entry.nonDialogue = entry.rows > 0 && entry.twRows === 0 && !dialogueByGroup.has(gid);
+  }
+
+  const summary = {
+    schemaVersion: GLOBAL_SUMMARY_SCHEMA_VERSION,
+    generatedAt: new Date().toISOString(),
+    sourceFingerprint,
+    eventIds: [...eventIdsSet].sort((a, b) => a - b),
+    originalEventIds: [...originalEventIdsSet].sort((a, b) => a - b),
+    eventOpenTimes,
+    eventNames,
+    eventScenarioGroups,
+    groups,
+  };
+
+  try {
+    const tempPath = `${summaryPath}.tmp-${process.pid}`;
+    fs.writeFileSync(tempPath, `${JSON.stringify(summary, null, 2)}\n`);
+    fs.renameSync(tempPath, summaryPath);
+  } catch {}
+
+  cachedGlobalSummary = summary;
+  cachedGlobalSummaryKey = sourceFingerprint;
+  return summary;
+}
+
+function loadGlobalScenarioRowsByGroup(glSchemaPath = globalScenarioSchemaPath()) {
+  const resolvedPath = path.resolve(glSchemaPath);
+  if (!fs.existsSync(resolvedPath)) return null;
+  const key = `${resolvedPath}:${fileMtimeMs(resolvedPath)}`;
+  if (cachedGlobalRowsByGroup && cachedGlobalRowsKey === key) {
+    return cachedGlobalRowsByGroup;
+  }
+  const rawRows = JSON.parse(fs.readFileSync(resolvedPath, "utf8"));
+  const byGroup = new Map();
+  for (const rawRow of rawRows) {
+    const row = rawRow?.Bytes ?? rawRow;
+    const gid = Number(row?.GroupId);
+    if (!Number.isFinite(gid) || gid <= 0) continue;
+    const list = byGroup.get(gid) ?? [];
+    list.push(row);
+    byGroup.set(gid, list);
+  }
+  cachedGlobalRowsByGroup = byGroup;
+  cachedGlobalRowsKey = key;
+  return byGroup;
+}
+
+export function supplementFromGlobalScenarioRows(content, glRows) {
+  const sourceRows = (glRows ?? []).map((row, index) => {
+    const b = row?.Bytes ?? row;
+    const textJp = String(b?.TextJp ?? "");
+    return {
+      ActualPos: index,
+      DataType: /^#video/iu.test(textJp.trim()) ? "video" : "text",
+      Message: {
+        g_ja: textJp,
+        g_tw: String(b?.TextTw ?? ""),
+        g_en: String(b?.TextEn ?? ""),
+        g_th: String(b?.TextTh ?? ""),
+      },
+    };
+  });
+  return {
+    nonDialogueGlobal:
+      sourceRows.length > 0 &&
+      !sourceRows.some(r => {
+        const t = cleanGlobalTableText(r.Message.g_ja);
+        return t && !/^#video/iu.test(t);
+      }),
+    stats: supplementMissingTranslations(content, sourceRows),
+  };
+}
+
+export function supplementFromGlobalScenarioTable(
+  content,
+  sourceGroupIds,
+  { glSchemaPath = globalScenarioSchemaPath() } = {},
+) {
+  const resolvedPath = path.resolve(glSchemaPath);
+  if (!fs.existsSync(resolvedPath)) return undefined;
+  const groupIds = [...new Set((sourceGroupIds ?? []).map(Number).filter(n => Number.isFinite(n) && n > 0))];
+  if (!groupIds.length) return undefined;
+
+  const summary = buildOrLoadGlobalStorySummary(path.dirname(resolvedPath));
+  if (summary && !groupIds.some(gid => summary.groups?.[gid])) {
+    return undefined;
+  }
+
+  const byGroup = loadGlobalScenarioRowsByGroup(resolvedPath);
+  if (!byGroup) return undefined;
+
+  const sources = [];
+  for (const groupId of groupIds) {
+    const glRows = byGroup.get(groupId) ?? [];
+    if (!glRows.length) continue;
+    const groupViewerRows = content.filter(row => Number(row.GroupId) === groupId);
+    const supplemented = supplementFromGlobalScenarioRows(groupViewerRows, glRows);
+    sources.push({
+      source: resolvedPath,
+      groupId,
+      fromCache: true,
+      nonDialogueGlobal: supplemented.nonDialogueGlobal,
+      stats: supplemented.stats,
+    });
+  }
+  if (!sources.length) return undefined;
+
+  const filledFields = Object.keys(targetMessageFields);
+  return {
+    source: resolvedPath,
+    sources,
+    nonDialogueGlobal: sources.every(s => s.nonDialogueGlobal),
+    fromCache: true,
+    stats: {
+      sourceRows: sources.reduce((sum, item) => sum + item.stats.sourceRows, 0),
+      viewerRows: content.length,
+      textRows: sources.reduce((sum, item) => sum + item.stats.textRows, 0),
+      matchedRows: sources.reduce((sum, item) => sum + item.stats.matchedRows, 0),
+      unmatchedRows: sources.flatMap(item => item.stats.unmatchedRows),
+      filled: Object.fromEntries(
+        filledFields.map(field => [
+          field,
+          sources.reduce((sum, item) => sum + (item.stats.filled[field] || 0), 0),
+        ]),
+      ),
+    },
+  };
+}
+
 export async function inspectGlobalStoryAvailability({
   storyId,
   sourceGroupIds,
   sourceKind = defaultSourceKind,
   baseUrl = defaultBaseUrl,
   cacheRoot,
+  globalSchemaPath,
   refresh = false,
 } = {}) {
   const groupIds = (
@@ -332,6 +652,64 @@ export async function inspectGlobalStoryAvailability({
   )
     .map(id => Number(id))
     .filter(id => Number.isFinite(id) && id > 0);
+
+  let glSummary = null;
+  if (globalSchemaPath) {
+    glSummary = buildOrLoadGlobalStorySummary(path.dirname(path.resolve(globalSchemaPath)));
+  } else if (!cacheRoot) {
+    glSummary = buildOrLoadGlobalStorySummary();
+  }
+
+  let glTotalRows = 0;
+  let glTwRows = 0;
+  let glEnRows = 0;
+  let glJpRows = 0;
+  let glMatchedGroups = 0;
+  let glAllNonDialogue = groupIds.length > 0;
+
+  if (glSummary?.groups) {
+    for (const gid of groupIds) {
+      const g = glSummary.groups[gid];
+      if (!g) {
+        glAllNonDialogue = false;
+        continue;
+      }
+      glMatchedGroups += 1;
+      glTotalRows += g.rows || 0;
+      glTwRows += g.twRows || 0;
+      glEnRows += g.enRows || 0;
+      glJpRows += g.jpRows || 0;
+      if (!g.nonDialogue) glAllNonDialogue = false;
+    }
+  } else {
+    glAllNonDialogue = false;
+  }
+
+  const globalTableAvailable =
+    groupIds.length > 0 &&
+    glMatchedGroups === groupIds.length &&
+    (glTwRows > 0 || glAllNonDialogue);
+
+  if (globalTableAvailable && !refresh) {
+    return {
+      storyId: String(storyId ?? groupIds[0] ?? ""),
+      sourceGroupIds: groupIds,
+      globalAvailable: true,
+      globalTableAvailable: true,
+      jpAvailable: true,
+      recommendedSourceMode: "global",
+      allowedSourceModes: ["global", "jp"],
+      stats: {
+        totalRows: glTotalRows,
+        nonDialogueGlobal: glAllNonDialogue,
+        twRows: glTwRows,
+        cnRows: 0,
+        enRows: glEnRows,
+        jpRows: glJpRows,
+        globalTableAvailable: true,
+      },
+    };
+  }
 
   let totalRows = 0;
   let twRows = 0;
@@ -371,22 +749,28 @@ export async function inspectGlobalStoryAvailability({
     }
   }
 
-  const nonDialogueGlobal = isGlobalNonDialogueStory(allRows);
-  const globalAvailable = twRows > 0 || cnRows > 0 || nonDialogueGlobal;
+  const nonDialogueGlobal = glAllNonDialogue || isGlobalNonDialogueStory(allRows);
+  const mergedTwRows = Math.max(glTwRows, twRows);
+  const mergedEnRows = Math.max(glEnRows, enRows);
+  const mergedJpRows = Math.max(glJpRows, jpRows);
+  const mergedTotalRows = Math.max(glTotalRows, totalRows);
+  const globalAvailable = globalTableAvailable || mergedTwRows > 0 || cnRows > 0 || nonDialogueGlobal;
   return {
     storyId: String(storyId ?? groupIds[0] ?? ""),
     sourceGroupIds: groupIds,
     globalAvailable,
+    globalTableAvailable,
     jpAvailable: true,
     recommendedSourceMode: globalAvailable ? "global" : "jp",
     allowedSourceModes: globalAvailable ? ["global", "jp"] : ["jp"],
     stats: {
-      totalRows,
+      totalRows: mergedTotalRows,
       nonDialogueGlobal,
-      twRows,
+      twRows: mergedTwRows,
       cnRows,
-      enRows,
-      jpRows,
+      enRows: mergedEnRows,
+      jpRows: mergedJpRows,
+      globalTableAvailable,
     },
   };
 }

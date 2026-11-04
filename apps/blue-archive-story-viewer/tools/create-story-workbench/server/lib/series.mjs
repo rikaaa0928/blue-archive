@@ -2,6 +2,7 @@ import { configuredPath, scenarioSchemaPath } from "../../../create-story/local-
 import fs from "node:fs";
 import path from "node:path";
 
+import { buildOrLoadGlobalStorySummary } from "../../../create-story/ba-l10n-translations.mjs";
 import { findEventStories } from "../../../create-story/find-event-story.mjs";
 import { loadMainStoryEpisodes } from "../../../create-story/main-story-modes.mjs";
 import { loadEnvFiles, localFilesRoot, publicStoryPath, readJson } from "./utils.mjs";
@@ -80,6 +81,7 @@ function localStoryTitle(workspace, identity) {
 export function resolveEventSeries(query) {
   const normalizedQuery = String(query ?? "").trim();
   const cache = loadLocalizationCache();
+  const glSummary = buildOrLoadGlobalStorySummary();
   const directoryMatch = /^\d{5}$/u.test(normalizedQuery)
     ? cache?.manifest.find(item => (item.data ?? []).some(
       groupId => String(groupId).startsWith(normalizedQuery),
@@ -89,6 +91,10 @@ export function resolveEventSeries(query) {
   const results = findEventStories({ query: String(lookupQuery) });
   const event = results.find(item => !item.isReturn && item.eventId === item.originalEventId) ?? results[0];
   const manifestEntry = cache?.manifest.find(item => Number(item.id) === event.originalEventId);
+  const glEventName =
+    glSummary?.eventNames?.[event.eventId] ??
+    glSummary?.eventNames?.[event.originalEventId] ??
+    {};
   const orderedIds = (manifestEntry?.data ?? event.scenarioGroupIds)
     .map(Number)
     .filter(groupId => event.scenarioGroupIds.includes(groupId));
@@ -99,6 +105,12 @@ export function resolveEventSeries(query) {
     const [titleKey] = cache?.groupKeys?.[String(storyId)] ?? [];
     const workspace = workspaceByStoryId.get(String(storyId));
     const indexedTitle = localizedText(titleKey, cache);
+    const glGroup = glSummary?.groups?.[storyId] ?? {};
+    const glGroupTitle = {
+      ...(glGroup.titleJp ? { TextJp: glGroup.titleJp } : {}),
+      ...(glGroup.titleTw ? { TextTw: glGroup.titleTw } : {}),
+      ...(glGroup.titleEn ? { TextEn: glGroup.titleEn } : {}),
+    };
     const fallbackTitle = Object.values(indexedTitle).some(value => !cleanText(value))
       ? localStoryTitle(workspace, {
         type: "event",
@@ -107,6 +119,7 @@ export function resolveEventSeries(query) {
       })
       : {};
     const sourceTitle = {
+      ...glGroupTitle,
       ...fallbackTitle,
       ...Object.fromEntries(Object.entries(indexedTitle).filter(([, value]) => cleanText(value))),
     };
@@ -123,12 +136,17 @@ export function resolveEventSeries(query) {
       progress: workspaceProgress(workspace),
     };
   }));
+  const eventL10nTitle = localizedText(manifestEntry?.name, cache);
   return {
     type: "event",
     id: String(event.originalEventId),
     sourceEventId: String(event.storySourceEventId),
     title: {
-      ...localizedText(manifestEntry?.name, cache),
+      ...(glEventName.Jp ? { TextJp: glEventName.Jp } : {}),
+      ...(glEventName.Tw ? { TextTw: glEventName.Tw } : {}),
+      ...(glEventName.En ? { TextEn: glEventName.En } : {}),
+      ...(glEventName.Kr ? { TextKr: glEventName.Kr } : {}),
+      ...Object.fromEntries(Object.entries(eventL10nTitle).filter(([, value]) => cleanText(value))),
       fallback: event.nameJp || event.nameKr || `活动 ${event.originalEventId}`,
     },
     chapters,

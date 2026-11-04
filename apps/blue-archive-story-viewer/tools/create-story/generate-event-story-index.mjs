@@ -4,6 +4,7 @@ import path from "path";
 import url from "url";
 
 import { findEventStories } from "./find-event-story.mjs";
+import { buildOrLoadGlobalStorySummary } from "./ba-l10n-translations.mjs";
 import { loadTraditionalToSimplifiedCharacterNameMap } from "./ba-character-catalog.mjs";
 import { normalizeTextCnCharacterNames } from "./fill-text-cn-from-tw.mjs";
 
@@ -227,17 +228,20 @@ function cleanText(value) {
   return /^\[[^\]]+not found\]$/iu.test(text) ? "" : text;
 }
 
-function makeTextObject(messages, fallbackJp = "", characterNameMappings) {
+function makeTextObject(messages, fallbackJp = "", characterNameMappings, glFallback = {}) {
   const text = {
-    TextJp: cleanText(messages?.j_ja || messages?.g_ja || fallbackJp),
-    TextCn: cleanText(messages?.g_tw_cn || messages?.c_cn),
-    TextKr: cleanText(messages?.j_ko || messages?.g_ko),
-    TextTh: cleanText(messages?.g_th),
-    TextEn: cleanText(messages?.g_en),
-    TextTw: cleanText(messages?.g_tw),
+    TextJp: cleanText(messages?.j_ja || messages?.g_ja || glFallback.TextJp || fallbackJp),
+    TextCn: cleanText(messages?.g_tw_cn || messages?.c_cn || glFallback.TextCn),
+    TextKr: cleanText(messages?.j_ko || messages?.g_ko || glFallback.TextKr),
+    TextTh: cleanText(messages?.g_th || glFallback.TextTh),
+    TextEn: cleanText(messages?.g_en || glFallback.TextEn),
+    TextTw: cleanText(messages?.g_tw || glFallback.TextTw),
   };
   if (!text.TextJp) {
     text.TextJp = fallbackJp;
+  }
+  if (!text.TextCn && text.TextTw) {
+    text.TextCn = text.TextTw;
   }
   text.TextCn = normalizeTextCnCharacterNames(
     text.TextCn,
@@ -264,12 +268,36 @@ function eventStoryPath(groupId) {
   );
 }
 
+function extractImportedStoryTitle(storyPath) {
+  if (!fs.existsSync(storyPath)) return {};
+  try {
+    const story = JSON.parse(fs.readFileSync(storyPath, "utf8"));
+    const titleRow = (story.content ?? []).find(row => {
+      const script = String(row?.ScriptKr ?? "");
+      return (script.startsWith("#title;") || script.includes(";title;")) &&
+        (row.TextJp || row.TextCn || row.TextTw);
+    });
+    if (!titleRow) return {};
+    const fmt = v => String(v ?? "").replace(/\r\n?/gu, "\n").trim();
+    return {
+      TextJp: fmt(titleRow.TextJp),
+      TextCn: fmt(titleRow.TextCn),
+      TextTw: fmt(titleRow.TextTw),
+      TextEn: fmt(titleRow.TextEn),
+      TextTh: fmt(titleRow.TextTh),
+    };
+  } catch {
+    return {};
+  }
+}
+
 function createEventEntry({
   event,
   manifestEntry,
   groupKeys,
   keyHashes,
   strings,
+  glSummary,
   place,
   includeMissing,
   characterNameMappings,
@@ -298,13 +326,26 @@ function createEventEntry({
     manifestEntry?.name || `[STORY_EVENT_${event.originalEventId}_NAME]`;
   const eventDescriptionKey =
     manifestEntry?.desc || `[STORY_EVENT_${event.originalEventId}_DESC]`;
+  const glEventName =
+    glSummary?.eventNames?.[event.eventId] ??
+    glSummary?.eventNames?.[event.originalEventId] ??
+    {};
   const sections = includedGroupIds.map((groupId, index) => {
-    const [titleKey, descriptionKey] = groupKeys[String(groupId)] ?? [];
+    const [titleKey, descriptionKey] = groupKeys?.[String(groupId)] ?? [];
+    const glGroup = glSummary?.groups?.[groupId] ?? {};
+    const importedTitle = extractImportedStoryTitle(eventStoryPath(groupId));
     const section = {
       title: makeTextObject(
         localizeKey(titleKey, keyHashes, strings),
         `第${index + 1}話`,
         characterNameMappings,
+        {
+          TextJp: importedTitle.TextJp || glGroup.titleJp,
+          TextCn: importedTitle.TextCn,
+          TextTw: importedTitle.TextTw || glGroup.titleTw,
+          TextEn: importedTitle.TextEn || glGroup.titleEn,
+          TextTh: importedTitle.TextTh,
+        },
       ),
       story_id: groupId,
       abstract: makeTextObject(
@@ -330,6 +371,13 @@ function createEventEntry({
         localizeKey(eventNameKey, keyHashes, strings),
         event.nameJp || event.nameKey,
         characterNameMappings,
+        {
+          TextJp: glEventName.Jp || event.nameJp,
+          TextTw: glEventName.Tw,
+          TextEn: glEventName.En,
+          TextTh: glEventName.Th,
+          TextKr: glEventName.Kr || event.nameKr,
+        },
       ),
       abstract: makeTextObject(
         localizeKey(eventDescriptionKey, keyHashes, strings),
@@ -408,11 +456,7 @@ async function main() {
   const manifestEntry = manifest.find(
     item => Number(item.id) === event.originalEventId,
   );
-  if (!manifestEntry) {
-    throw new Error(
-      `Event ${event.originalEventId} is missing from ba-l10n manifest`,
-    );
-  }
+  const glSummary = buildOrLoadGlobalStorySummary();
   const characterNameMappings =
     await loadTraditionalToSimplifiedCharacterNameMap();
 
@@ -422,6 +466,7 @@ async function main() {
     groupKeys,
     keyHashes,
     strings,
+    glSummary,
     place: args.place,
     includeMissing: args.includeMissing,
     characterNameMappings,

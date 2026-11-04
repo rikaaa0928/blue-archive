@@ -26,6 +26,19 @@ export function scenarioSchemaPath() {
     path.join(assetDataDirectory(), "extracted/Table/ExcelDB/ScenarioScriptDBSchema.json"));
 }
 
+export function globalTableDirectory() {
+  if (process.env.BA_GLOBAL_TABLE_DIR) return configuredPath(process.env.BA_GLOBAL_TABLE_DIR);
+  if (process.env.BA_GLOBAL_SCENARIO_SCHEMA_PATH) {
+    return path.dirname(configuredPath(process.env.BA_GLOBAL_SCENARIO_SCHEMA_PATH));
+  }
+  return path.join(assetDataDirectory(), "gl/android/extracted/Table/ExcelDB");
+}
+
+export function globalScenarioSchemaPath() {
+  return configuredPath(process.env.BA_GLOBAL_SCENARIO_SCHEMA_PATH,
+    path.join(globalTableDirectory(), "ScenarioScriptDBSchema.json"));
+}
+
 function roots() {
   const custom = JSON.parse(process.env.BA_PATH_ROOTS || "{}");
   if (!custom || Array.isArray(custom) || typeof custom !== "object") {

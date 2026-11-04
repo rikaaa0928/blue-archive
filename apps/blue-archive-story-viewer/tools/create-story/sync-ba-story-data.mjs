@@ -1,5 +1,6 @@
 import { assetDataDirectory, scenarioSchemaPath } from "./local-paths.mjs";
 import { syncPlayerExcelTablesFromUnpacked } from "./ba-character-catalog.mjs";
+import { buildOrLoadGlobalStorySummary } from "./ba-l10n-translations.mjs";
 import { spawnSync } from "child_process";
 import { resolveContainerRuntime, containerRunArgs, containerProxyUrl } from "./container-runtime.mjs";
 import fs from "fs";
@@ -21,7 +22,7 @@ const defaultImage =
   "ba-asset-downloader:v3.0.0";
 const defaultRegion =
   process.env.BA_REGION ||
-  "jp";
+  "all";
 const requiredTableFiles = [
   "ScenarioScriptDBSchema.json",
   "ScenarioModeDBSchema.json",
@@ -71,7 +72,7 @@ function printUsage() {
 Options:
   --data-dir <dir>     host data root, default: BA_ASSET_DATA_DIR or ${defaultDataDir}
   --image <name>       downloader image, default: ${defaultImage}
-  --region <gl|jp>     server region, default: ${defaultRegion}
+  --region <all|jp|gl> server region(s), default: ${defaultRegion}
   --threads <n>        download worker count, default: 4
   --proxy <url>        HTTP proxy passed to the downloader
   --table <name>       extra or override table name to export (repeatable)
@@ -79,8 +80,8 @@ Options:
   --help, -h           show this help
 
 The command downloads only ExcelDB.db and exports only the twelve JSON tables
-required by story import, event lookup and character resolution. It never downloads the full Table
-catalog payload.
+required by story import, event lookup and character resolution for JP and Global (GL).
+It never downloads the full Table catalog payload.
 `);
 }
 
@@ -137,8 +138,11 @@ function parseArgs(argv) {
     }
   }
 
-  if (!["gl", "jp"].includes(args.region)) {
-    throw new Error("--region must be gl or jp");
+  if (args.region === "both") {
+    args.region = "all";
+  }
+  if (!["all", "gl", "jp"].includes(args.region)) {
+    throw new Error("--region must be all, gl, or jp");
   }
   if (!Number.isInteger(args.threads) || args.threads < 1) {
     throw new Error("--threads must be a positive integer");
@@ -164,15 +168,16 @@ function run(command, args) {
   }
 }
 
-function main() {
-  const args = parseArgs(process.argv.slice(2));
-  if (args.help) {
-    printUsage();
-    return;
-  }
+function syncSingleRegion(runtime, args, region) {
+  const isGl = region === "gl";
+  const containerRawDir = isGl ? "/data/gl/android/raw" : "/data/raw";
+  const containerExtractDir = isGl ? "/data/gl/android/extracted" : "/data/extracted";
+  const containerTempDir = isGl ? "/data/gl/android/temp" : "/data/temp";
+  const hostTableDir = isGl
+    ? path.join(args.dataDir, "gl", "android", "extracted", "Table", "ExcelDB")
+    : path.join(args.dataDir, "extracted", "Table", "ExcelDB");
 
-  fs.mkdirSync(args.dataDir, { recursive: true });
-  const runtime = resolveContainerRuntime();
+  console.log(`\n=== Syncing ${region.toUpperCase()} story & config tables ===`);
   const extractArgs = [
     ...containerRunArgs(runtime, args.dataDir),
     "--entrypoint",
@@ -183,17 +188,17 @@ function main() {
     "python",
     "/opt/ba-story-tools/extract-story-tables.py",
     "--region",
-    args.region,
+    region,
     "--threads",
     String(args.threads),
     "--workspace",
     "/data",
     "--raw-dir",
-    "/data/raw",
+    containerRawDir,
     "--extract-dir",
-    "/data/extracted",
+    containerExtractDir,
     "--temp-dir",
-    "/data/temp",
+    containerTempDir,
   ];
   if (args.skipDownload) {
     extractArgs.push("--skip-download");
@@ -206,28 +211,52 @@ function main() {
   }
   run(runtime, extractArgs);
 
-  const tableDir = path.join(
-    args.dataDir,
-    "extracted",
-    "Table",
-    "ExcelDB",
-  );
   const expectedFiles = args.tables.length > 0
     ? args.tables.map(name => name.endsWith(".json") ? name : `${name}.json`)
     : requiredTableFiles;
   const missingFiles = expectedFiles.filter(
-    fileName => !fs.existsSync(path.join(tableDir, fileName)),
+    fileName => !fs.existsSync(path.join(hostTableDir, fileName)),
   );
   if (missingFiles.length > 0) {
     throw new Error(
-      "Focused extraction did not create: " +
-      missingFiles.map(fileName => path.join(tableDir, fileName)).join(", "),
+      `Focused ${region.toUpperCase()} extraction did not create: ` +
+      missingFiles.map(fileName => path.join(hostTableDir, fileName)).join(", "),
     );
   }
-  const schemaPath = path.join(tableDir, "ScenarioScriptDBSchema.json");
+
+  const schemaPath = path.join(hostTableDir, "ScenarioScriptDBSchema.json");
+  console.log(`${region.toUpperCase()} story data ready: ${schemaPath}`);
+
+  if (isGl && fs.existsSync(schemaPath)) {
+    const glSummary = buildOrLoadGlobalStorySummary(hostTableDir);
+    if (glSummary) {
+      const groupEntries = Object.values(glSummary.groups || {});
+      const twGroups = groupEntries.filter(g => (g.twRows || 0) > 0).length;
+      console.log(
+        `Global story summary ready: ${glSummary.eventIds?.length || 0} events, ` +
+        `${groupEntries.length} story groups (${twGroups} with TextTw).`,
+      );
+    }
+  }
+  return hostTableDir;
+}
+
+function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.help) {
+    printUsage();
+    return;
+  }
+
+  fs.mkdirSync(args.dataDir, { recursive: true });
+  const runtime = resolveContainerRuntime();
+  const regions = args.region === "all" ? ["jp", "gl"] : [args.region];
+  for (const region of regions) {
+    syncSingleRegion(runtime, args, region);
+  }
+
   const syncedPlayerTables = syncPlayerExcelTablesFromUnpacked();
-  console.log(`\nStory data ready: ${schemaPath}`);
-  console.log(`Synced ${syncedPlayerTables.length} player Excel tables.`);
+  console.log(`\nSynced ${syncedPlayerTables.length} player Excel tables (merged JP + GL).`);
 }
 
 try {

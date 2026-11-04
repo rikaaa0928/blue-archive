@@ -9,7 +9,10 @@ import {
   getPlayerCharacterId,
   syncPlayerExcelTablesFromUnpacked,
 } from "../../../create-story/ba-character-catalog.mjs";
-import { inspectGlobalStoryAvailability } from "../../../create-story/ba-l10n-translations.mjs";
+import {
+  buildOrLoadGlobalStorySummary,
+  inspectGlobalStoryAvailability,
+} from "../../../create-story/ba-l10n-translations.mjs";
 import {
   fetchCharacterList,
   fetchContentJson,
@@ -109,6 +112,9 @@ export function getStoryCatalog({ refresh = false } = {}) {
   const tableDir = path.dirname(schemaPath);
   const firstTitleByGroup = buildFirstTitleByGroupId(schemaPath);
   const eventCache = loadEventLocalizationCache();
+  const glSummary = buildOrLoadGlobalStorySummary();
+  const glEventIds = new Set(glSummary?.eventIds ?? []);
+  const glOriginalEventIds = new Set(glSummary?.originalEventIds ?? []);
   const workspaces = listWorkspaces().filter(w => !w.corrupt);
   const workspaceByTypeAndId = new Map(
     workspaces.map(w => [`${w.identity?.type}:${w.identity?.storyId}`, w]),
@@ -187,18 +193,33 @@ export function getStoryCatalog({ refresh = false } = {}) {
     const loc = localizeByKey.get(eventNameHash(event.Name)) ?? {};
     const manifestEntry = eventCache?.manifest?.find(item => Number(item.id) === originalEventId);
     const l10nTitle = localizedText(manifestEntry?.name, eventCache);
+    const glEventName =
+      glSummary?.eventNames?.[eventId] ??
+      glSummary?.eventNames?.[originalEventId] ??
+      {};
+    const inGlobalEventTable =
+      glEventIds.has(eventId) ||
+      glOriginalEventIds.has(originalEventId) ||
+      Boolean(glSummary?.eventScenarioGroups?.[eventId]?.length) ||
+      Boolean(glSummary?.eventScenarioGroups?.[originalEventId]?.length);
 
     const episodes = displayGroupIds.map((gid, idx) => {
       const [titleKey] = eventCache?.groupKeys?.[String(gid)] ?? [];
       const epL10n = localizedText(titleKey, eventCache);
-      const rawTitleJp = epL10n.TextJp || firstTitleByGroup.get(gid) || `第 ${idx + 1} 话`;
+      const glGroup = glSummary?.groups?.[gid] ?? null;
+      const rawTitleJp =
+        epL10n.TextJp ||
+        glGroup?.titleJp ||
+        firstTitleByGroup.get(gid) ||
+        `第 ${idx + 1} 话`;
       const pubPath = publicStoryPath({
         type: "event",
         directoryId: String(gid).slice(0, 5),
         storyId: String(gid),
       });
       const published = fs.existsSync(pubPath);
-      let pubTitleCn = epL10n.TextCn || epL10n.TextTw || "";
+      const titleTw = epL10n.TextTw || glGroup?.titleTw || "";
+      let pubTitleCn = epL10n.TextCn || titleTw || "";
       if (!pubTitleCn && published) {
         try {
           const pubJson = readJson(pubPath);
@@ -206,6 +227,11 @@ export function getStoryCatalog({ refresh = false } = {}) {
           if (firstCn) pubTitleCn = String(firstCn).replace(/\s+/gu, " ").trim().slice(0, 40);
         } catch {}
       }
+      const globalAvailable = Boolean(
+        (glGroup && (glGroup.twRows > 0 || glGroup.nonDialogue)) ||
+          epL10n.TextTw ||
+          epL10n.TextCn,
+      );
       const ws = workspaceByTypeAndId.get(`event:${gid}`);
       return {
         order: idx + 1,
@@ -213,13 +239,28 @@ export function getStoryCatalog({ refresh = false } = {}) {
         directoryId: String(gid).slice(0, 5),
         titleJp: rawTitleJp,
         titleCn: pubTitleCn,
+        titleTw,
+        globalAvailable,
+        globalTwRows: glGroup?.twRows || 0,
         published,
         workspaceId: ws?.id || null,
       };
     });
 
+    const globalAvailableCount = episodes.filter(e => e.globalAvailable).length;
+    const globalStatus =
+      globalAvailableCount === episodes.length && episodes.length > 0
+        ? "full"
+        : globalAvailableCount > 0 || inGlobalEventTable
+          ? "partial"
+          : "jp-only";
     const openTime = String(event.EventContentOpenTime || "").trim();
     const closeTime = String(event.EventContentCloseTime || "").trim();
+    const globalOpenTime =
+      glSummary?.eventOpenTimes?.[eventId] ||
+      glSummary?.eventOpenTimes?.[originalEventId] ||
+      "";
+    const resolvedNameTw = l10nTitle.TextTw || glEventName.Tw || "";
     events.push({
       kind: "event",
       eventId,
@@ -227,12 +268,17 @@ export function getStoryCatalog({ refresh = false } = {}) {
       isReturn: Boolean(event.IsReturn) || eventId !== originalEventId || eventId >= 10000,
       directoryId,
       nameKey: event.Name || "",
-      nameJp: loc.Jp || l10nTitle.TextJp || `Event ${eventId}`,
-      nameCn: l10nTitle.TextCn || l10nTitle.TextTw || "",
-      nameTw: l10nTitle.TextTw || "",
-      nameKr: loc.Kr || "",
+      nameJp: loc.Jp || l10nTitle.TextJp || glEventName.Jp || `Event ${eventId}`,
+      nameCn: l10nTitle.TextCn || resolvedNameTw || "",
+      nameTw: resolvedNameTw,
+      nameEn: l10nTitle.TextEn || glEventName.En || "",
+      nameKr: loc.Kr || glEventName.Kr || "",
       openTime,
       closeTime,
+      globalOpenTime,
+      inGlobalEventTable,
+      globalAvailableCount,
+      globalStatus,
       episodeCount: episodes.length,
       publishedCount: episodes.filter(e => e.published).length,
       episodes,
@@ -278,9 +324,12 @@ export function getStoryCatalog({ refresh = false } = {}) {
       storyId: String(primaryGroupId),
     });
     const published = fs.existsSync(pubPath);
+    const glPrimary = glSummary?.groups?.[primaryGroupId] ?? null;
     const rawTitleJp =
-      firstTitleByGroup.get(primaryGroupId) || `第 ${ep.episodeId} 话`;
-    let titleCn = "";
+      firstTitleByGroup.get(primaryGroupId) ||
+      glPrimary?.titleJp ||
+      `第 ${ep.episodeId} 话`;
+    let titleCn = glPrimary?.titleTw || "";
     if (published) {
       try {
         const pubJson = readJson(pubPath);
@@ -288,6 +337,10 @@ export function getStoryCatalog({ refresh = false } = {}) {
         if (firstCn) titleCn = String(firstCn).replace(/\s+/gu, " ").trim().slice(0, 40);
       } catch {}
     }
+    const globalAvailable = ep.groupIds.every(gid => {
+      const g = glSummary?.groups?.[Number(gid)];
+      return Boolean(g && (g.twRows > 0 || g.nonDialogue));
+    });
     const ws = workspaceByTypeAndId.get(`main:${primaryGroupId}`);
     chapterGroups.get(chapterKey).episodes.push({
       episodeId: ep.episodeId,
@@ -296,16 +349,27 @@ export function getStoryCatalog({ refresh = false } = {}) {
       groupIds: ep.groupIds.map(String),
       titleJp: rawTitleJp,
       titleCn,
+      globalAvailable,
       published,
       workspaceId: ws?.id || null,
     });
   }
 
-  const mainChapters = [...chapterGroups.values()].map(ch => ({
-    ...ch,
-    episodeCount: ch.episodes.length,
-    publishedCount: ch.episodes.filter(e => e.published).length,
-  }));
+  const mainChapters = [...chapterGroups.values()].map(ch => {
+    const globalAvailableCount = ch.episodes.filter(e => e.globalAvailable).length;
+    return {
+      ...ch,
+      episodeCount: ch.episodes.length,
+      publishedCount: ch.episodes.filter(e => e.published).length,
+      globalAvailableCount,
+      globalStatus:
+        globalAvailableCount === ch.episodes.length && ch.episodes.length > 0
+          ? "full"
+          : globalAvailableCount > 0
+            ? "partial"
+            : "jp-only",
+    };
+  });
 
   cachedCatalog = {
     generatedAt: new Date().toISOString(),
@@ -313,6 +377,9 @@ export function getStoryCatalog({ refresh = false } = {}) {
       totalEvents: events.length,
       originalEvents: events.filter(e => !e.isReturn).length,
       rerunEvents: events.filter(e => e.isReturn).length,
+      globalTableReady: Boolean(glSummary),
+      globalEvents: events.filter(e => e.globalStatus !== "jp-only").length,
+      jpOnlyEvents: events.filter(e => e.globalStatus === "jp-only").length,
       totalMainChapters: mainChapters.length,
       totalMainEpisodes: mainChapters.reduce((sum, ch) => sum + ch.episodeCount, 0),
     },
@@ -703,7 +770,22 @@ export async function inspectSeriesResources({
 
   onStep(`[1/3] 正在检查剧本与多语言文本源（共 ${targetSeries.episodes.length} 话）...`);
   logger.log(`=== 开始全流程资源检查：${seriesTitle} (${kind}:${id}) ===`);
-  logger.log(`[1/3] 正在读取原始剧本表并检查 ${targetSeries.episodes.length} 话的国际服 (ba-l10n) 文本可用性...`);
+  logger.log(`[1/3] 正在读取原始剧本表并检查 ${targetSeries.episodes.length} 话的国际服官方表 (GL ExcelDB) 与 ba-l10n 文本可用性...`);
+
+  const glSummary = buildOrLoadGlobalStorySummary();
+  const inGlobalEventTable =
+    kind === "event"
+      ? Boolean(targetSeries.inGlobalEventTable)
+      : targetSeries.episodes.every(ep => ep.globalAvailable);
+  if (kind === "event") {
+    logger.log(
+      `[1/3] 国际服活动表 (EventContentSeason/Scenario)：${
+        inGlobalEventTable
+          ? `✅ 已实装 (Event ${targetSeries.eventId}${targetSeries.globalOpenTime ? " · " + targetSeries.globalOpenTime.slice(0, 10) : ""})`
+          : "⚠️ 国际服官方活动表暂未实装（仅日服）"
+      }`,
+    );
+  }
 
   const schemaPath = scenarioSchemaPath();
   const allSchemaRows = readJson(schemaPath, []);
@@ -735,12 +817,14 @@ export async function inspectSeriesResources({
       titleCn: ep.titleCn,
       rawRowCount: epRows.length,
       globalAvailable: l10n.globalAvailable,
+      globalTableAvailable: Boolean(l10n.globalTableAvailable),
       twRows: l10n.stats.twRows,
       published: ep.published,
     });
   }
 
   const globalAvailableEpisodes = episodeChecks.filter(e => e.globalAvailable).length;
+  const globalTableAvailableEpisodes = episodeChecks.filter(e => e.globalTableAvailable).length;
   const recommendedSourceMode =
     globalAvailableEpisodes === episodeChecks.length
       ? "global"
@@ -748,7 +832,7 @@ export async function inspectSeriesResources({
         ? "jp"
         : "mixed";
   logger.log(
-    `[1/3] 剧本源检查完成：共 ${episodeChecks.length} 话 / ${allSeriesRows.length} 行，国际服繁中可用 ${globalAvailableEpisodes}/${episodeChecks.length} 话（推荐管线：${recommendedSourceMode === "jp" ? "日服 LLM日译简" : "国际服 繁转简"}）。`,
+    `[1/3] 剧本源检查完成：共 ${episodeChecks.length} 话 / ${allSeriesRows.length} 行，国际服可用 ${globalAvailableEpisodes}/${episodeChecks.length} 话（其中 GL 解包表 ${globalTableAvailableEpisodes}/${episodeChecks.length} 话，推荐管线：${recommendedSourceMode === "jp" ? "日服 LLM日译简" : "国际服 繁转简"}）。`,
   );
 
   onStep(`[2/3] 正在检查出场说话人与 GameKee 参考语音...`);
@@ -798,7 +882,9 @@ export async function inspectSeriesResources({
       totalEpisodes: episodeChecks.length,
       publishedEpisodes: episodeChecks.filter(e => e.published).length,
       totalRows: allSeriesRows.length,
+      inGlobalEventTable,
       globalAvailableEpisodes,
+      globalTableAvailableEpisodes,
       recommendedSourceMode,
       episodes: episodeChecks,
     },
