@@ -482,7 +482,7 @@ async function voiceRegenerate(workspace, params, jobDirectory) {
   };
 }
 
-async function scanVoiceAvailability(story, { skipVoiced = false } = {}) {
+export async function scanVoiceAvailability(story, { skipVoiced = false } = {}) {
   const stableKeys = [...new Set(story.content
     .filter(unit => !skipVoiced || !String(unit.VoiceJp ?? "").trim())
     .map(unit => parseScenarioScriptSpeakers(unit).dialogueSpeaker)
@@ -499,13 +499,9 @@ async function scanVoiceAvailability(story, { skipVoiced = false } = {}) {
   const cacheAge = cache.characters?.checkedAt
     ? Date.now() - Date.parse(cache.characters.checkedAt)
     : Number.POSITIVE_INFINITY;
-  const remoteCharacters = cacheAge < 24 * 60 * 60 * 1000 && Array.isArray(cache.characters?.items)
+  let remoteCharacters = cacheAge < 24 * 60 * 60 * 1000 && Array.isArray(cache.characters?.items)
     ? cache.characters.items
-    : await fetchCharacterList();
-  if (remoteCharacters !== cache.characters?.items) {
-    cache.characters = { checkedAt: nowIso(), items: remoteCharacters };
-    writeJsonAtomic(cachePath, cache);
-  }
+    : null;
   const characterNameFor = playerCharacterNameByKey();
   const items = [];
   for (const stableKey of stableKeys) {
@@ -518,6 +514,27 @@ async function scanVoiceAvailability(story, { skipVoiced = false } = {}) {
     if (!characterName) {
       items.push({ stableKey, characterName: "", available: false, reason: "player-character-unresolved" });
       continue;
+    }
+    const voiceDirectory = path.join(localFilesRoot, "ba-characters", characterName, "语音");
+    const localCount = fs.existsSync(voiceDirectory)
+      ? fs.readdirSync(voiceDirectory, { withFileTypes: true }).filter(entry => {
+        const extension = path.extname(entry.name);
+        if (!entry.isFile() || !/\.(flac|m4a|mp3|ogg|opus|wav)$/iu.test(extension)) return false;
+        const transcript = path.join(voiceDirectory, path.basename(entry.name, extension) + ".txt");
+        return fs.existsSync(transcript) && Boolean(fs.readFileSync(transcript, "utf8").trim());
+      }).length
+      : 0;
+    if (localCount > 0) {
+      items.push({
+        stableKey, characterName, available: true, reason: "local-reference",
+        voiceLineCount: localCount, japaneseAudioCount: localCount,
+      });
+      continue;
+    }
+    if (!remoteCharacters) {
+      remoteCharacters = await fetchCharacterList();
+      cache.characters = { checkedAt: nowIso(), items: remoteCharacters };
+      writeJsonAtomic(cachePath, cache);
     }
     const remoteCharacter = searchCharacter(remoteCharacters, characterName);
     if (!remoteCharacter) {
