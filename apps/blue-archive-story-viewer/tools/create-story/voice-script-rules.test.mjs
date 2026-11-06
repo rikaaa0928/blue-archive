@@ -4,6 +4,13 @@ import { normalizeGeneratedVoiceScript, voiceScriptStyleGuide, voiceScriptProfil
 import { drama3WordTags, validateWordDeliveryTags } from "./tts-word-tags.mjs";
 import { zeroTtsRequestText, mergeTtsLineBreaks } from "./tts-text-layout.mjs";
 
+test("removes dash punctuation while retaining Japanese long vowels", () => {
+  const source = "――先生、コーヒーを——";
+  for (const profile of ["standard", "drama-3"]) {
+    assert.equal(normalizeGeneratedVoiceScript(source, source, profile), "先生、コーヒーを");
+  }
+});
+
 test("shared script rules join layout and preserve all words and real emotion turns", () => {
   const source = "来てくれてたんですね！\nそうです、バンドです！";
   assert.equal(normalizeGeneratedVoiceScript("[delighted]来てくれてたんですね！\n[excited]そうです、バンドです！", source), "[delighted]来てくれてたんですね！[excited]そうです、バンドです！");
