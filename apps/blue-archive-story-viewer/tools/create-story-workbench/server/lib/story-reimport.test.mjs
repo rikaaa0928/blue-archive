@@ -77,3 +77,31 @@ test('reimport rejects active jobs, affected batches and invalid sources without
     assert.equal(loadWorkspace(workspace.id).activeVersionId, 'v001');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('CN source reimport uses its normal job entry and restores the old version if import fails', async () => {
+  const { productionCnReimport } = await import('../stage-runner.mjs');
+  const root = workspaceDirectory(identity);
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-cn-reimport-entry-'));
+  try {
+    const workspace = ensureWorkspace(identity);
+    initializeProduction(workspace.id, {GroupId:Number(identity.storyId),content:[{
+      GroupId:Number(identity.storyId),ScriptKr:'1;테스트;00;台詞',TextJp:'原稿',TextCn:'旧字幕',TextJpVoice:'[calm]原稿',
+    }]}, {}, {approveVoiceScriptBaseline:true});
+    const schema=path.join(fixture,'schema.json');
+    fs.writeFileSync(schema,JSON.stringify([{GroupId:Number(identity.storyId),ScriptKr:'1;테스트;00;台詞',TextJp:'原稿'}]));
+    const request=startStoryReimport(workspace.id,{sourceMode:'jp',preserveVoice:true},dependencies);
+    assert.equal(request.job.action,'production-cn-reimport');
+    assert.equal(request.job.params.sourceVersionId,'v001');
+    await productionCnReimport(loadWorkspace(workspace.id),{...request.job.params,schema},fixture);
+    const production=getProduction(workspace.id);
+    assert.equal(production.story[0].TextCn,'');
+    assert.equal(production.story[0].TextJpVoice,'[calm]原稿');
+    assert.equal(production.voice.script.ready,true);
+    assert.equal(production.cn.ready,false);
+    assert.equal(production.base.voiceMigration.sourceVersionId,'v001');
+    const failed=startStoryReimport(workspace.id,{sourceMode:'global',preserveVoice:true},dependencies);
+    await assert.rejects(()=>productionCnReimport(loadWorkspace(workspace.id),{...failed.job.params,schema:path.join(fixture,'missing.json')},fixture));
+    assert.equal(getActiveVersion(workspace.id).id,'v002');
+    assert.equal(getProduction(workspace.id).story[0].TextJpVoice,'[calm]原稿');
+  } finally {fs.rmSync(root,{recursive:true,force:true});fs.rmSync(fixture,{recursive:true,force:true});}
+});

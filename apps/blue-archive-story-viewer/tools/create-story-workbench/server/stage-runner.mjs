@@ -1,3 +1,5 @@
+import { activateVersion as restoreSourceVersion } from './lib/workspaces.mjs';
+import { migrateCnSourceVoices } from './lib/cn-source-migration.mjs';
 import { presidentVoiceProfile, presidentVoiceReference } from '../../create-story/president-voice.mjs';
 import { normalizeVoiceCatalogSummary, summarizeVoiceCatalog } from "../../create-story/gamekee-voice-summary.mjs";
 import { enterVoiceOutput, withVoiceOutput, hasVoiceOutputContext, runVoiceOutputOperations } from "./lib/voice-outputs.mjs";
@@ -235,6 +237,25 @@ export async function productionPrepare(workspace, params, jobDirectory) {
     baseStoryPath: productionPaths(workspace.id).baseStory,
     baseline: baseline.summary,
   };
+}
+
+export async function productionCnReimport(workspace, params, jobDirectory) {
+  const version = getActiveVersion(workspace.id);
+  if (!params.sourceVersionId || version.parentVersionId !== params.sourceVersionId || !version.freshImport) {
+    throw new Error("字幕换源必须从已有制作版本新建版本");
+  }
+  const targetRoot = productionPaths(workspace.id).sharedRoot;
+  try {
+    await productionPrepare(workspace, params, jobDirectory);
+    if (getActiveVersion(workspace.id).id !== version.id) throw new Error("制作版本在导入期间发生变化，请重新尝试");
+    const migration = migrateCnSourceVoices(workspace, params.sourceVersionId, params.sourceCurrent);
+    return { stage: "production-cn-reimport", sourceMode: params.sourceMode, migration };
+  } catch (error) {
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+    fs.rmSync(path.join(workspace.paths.resources, version.id), { recursive: true, force: true });
+    if (getActiveVersion(workspace.id).id === version.id) restoreSourceVersion(workspace.id, params.sourceVersionId);
+    throw error;
+  }
 }
 
 async function productionCnGenerate(workspace, params) {
@@ -822,7 +843,7 @@ function runProductionTts(workspace, stage, params = {}) {
     "--reference-selection", paths.ttsReferenceSelections,
     ...ttsProviderArguments({ ...params, ttsProvider: paths.voiceProvider }, readJson(paths.ttsManifest, {})),
   ];
-  if (paths.isolatedVoiceOutput) args.push("--local-file-root", path.join(paths.ttsRoot, "audio"));
+  if (paths.isolatedVoiceOutput || production.base.voiceMigration) args.push("--local-file-root", path.join(paths.ttsRoot, "audio"));
   if (workspace.identity.directoryId) args.push("--directory-id", workspace.identity.directoryId);
   if (production.voice.script.effectiveSkippedIndices.length) {
     args.push("--skip-indices", production.voice.script.effectiveSkippedIndices.join(","));
@@ -1522,6 +1543,7 @@ async function main() {
   let result;
   switch (action) {
     case "production-prepare": result = await productionPrepare(workspace, params, jobDirectory); break;
+    case "production-cn-reimport": result = await productionCnReimport(workspace, params, jobDirectory); break;
     case "production-cn-generate": result = await productionCnGenerate(workspace, params); break;
     case "production-speaker-scan": result = await productionSpeakerScan(workspace); break;
     case "production-voice-script-generate":

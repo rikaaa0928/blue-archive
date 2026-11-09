@@ -81,6 +81,20 @@
           </button>
         </div>
 
+        <div class="production-toolbar">
+          <label>重新导入字幕数据源<select v-model="cnSourceMode" :disabled="busy">
+            <option value="global">国际服 · 繁中转简中</option>
+            <option value="jp">日服 · 日语翻译简中</option>
+          </select></label>
+          <button class="ghost" :disabled="busy" @click="reimportCnSource">换源并迁移配音</button>
+          <small>新建版本重新导入，按日语原文匹配已有配音。无法匹配的台词另行处理。</small>
+        </div>
+        <p v-if="production.base.voiceMigration" class="stage-description">
+          已迁移 {{ production.base.voiceMigration.matchedRows }} 行，
+          {{ production.base.voiceMigration.unmatchedIndices.length }} 行待核对。
+          <span v-if="production.base.voiceMigration.unmatchedIndices.length">行号 {{ production.base.voiceMigration.unmatchedIndices.map(index => '#' + index).join('、') }}</span>
+        </p>
+
         <details v-if="production.cn.llmRuns?.length" class="history-box" open>
           <summary>LLM 生成记录（{{ production.cn.llmRuns.length }}）</summary>
           <nav class="run-selector" aria-label="简中字幕候选方案">
@@ -433,6 +447,7 @@ function ttsOptions() {
 const cnModel = ref((localStorage.getItem("story-workbench-cn-llm-model") === "gemini-3.1-pro-preview" ? "gemini-4-argon" : localStorage.getItem("story-workbench-cn-llm-model")) || "gemini-4-argon");
 const scriptModel = ref(localStorage.getItem("story-workbench-voice-script-llm-model") || legacyModel);
 const scriptProfile = ref(localStorage.getItem("story-workbench-voice-script-profile") === "standard" ? "standard" : "drama-3");
+const cnSourceMode = ref("global");
 const cnGuidance = ref(""); const scriptGuidance = ref(""); const query = ref("");
 const cnDraft = ref({}); const scriptDraft = ref({}); const speakerDraft = ref({});
 const selectedCnRunId = ref(""); const selectedCnRun = ref(null); const cnRunLoading = ref(false);
@@ -508,6 +523,16 @@ function run(action, params = {}) { emit("run", action, params); }
 function rescanSpeakers() { if (!window.confirm("重新扫描会更新成员建议并保留已保存的说话人判断；不会自动重跑参考音或 TTS。确认继续？")) return; run("production-speaker-scan"); }
 function persistModel(target, storageKey, defaultModel = "gemini-3.7-flash") { if (!target.value) target.value = defaultModel; localStorage.setItem(storageKey, target.value); return target.value; }
 async function mutate(suffix, method, body) { try { await api(suffix, { method, body: JSON.stringify(body) }); await load(); emit("changed"); } catch (cause) { emit("error", cause); } }
+async function reimportCnSource() {
+  if (!window.confirm("新建版本并重新导入所选字幕源，按日语原文迁移配音。原版本可随时切回，字幕需重新生成并确认。继续？")) return;
+  try {
+    await api("/cn/reimport", { method: "POST", body: JSON.stringify({ sourceMode: cnSourceMode.value, confirmed: true }) });
+    speakerContextStory.value = null;
+    selectedCnRun.value = null; selectedCnRunId.value = "";
+    selectedScriptRun.value = null; selectedScriptRunId.value = "";
+    await load(); emit("changed");
+  } catch (cause) { emit("error", cause); }
+}
 function generateCn() { const model = persistModel(cnModel, "story-workbench-cn-llm-model", "gemini-4-argon"); run("production-cn-generate", { model, guidance: cnGuidance.value, refreshCache: Boolean(production.value.cn.generationCount) }); }
 function generateScript() { const model = persistModel(scriptModel, "story-workbench-voice-script-llm-model"); localStorage.setItem("story-workbench-voice-script-profile", scriptProfile.value); run("production-voice-script-generate", { model, guidance: scriptGuidance.value, voiceProfile: scriptProfile.value }); }
 function approveCn() { mutate("/cn/approve", "POST", { runId: selectedCnRunId.value }); } function approveScript() { mutate("/voice-script/approve", "POST", { runId: selectedScriptRunId.value }); }

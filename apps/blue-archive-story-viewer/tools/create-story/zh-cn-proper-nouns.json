@@ -78,6 +78,13 @@
       "source": "translator-cheatsheet"
     },
     {
+      "traditional": ["三一", "聖三一"],
+      "japanese": ["トリニティ"],
+      "simplified": "圣三一",
+      "category": "school",
+      "source": "project-custom"
+    },
+    {
       "traditional": ["千年科學學園"],
       "japanese": ["ミレニアムサイエンススクール"],
       "simplified": "千年科技学院",

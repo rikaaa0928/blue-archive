@@ -748,6 +748,17 @@ async function handleApi(request, response, parsedUrl) {
     sendJson(response, 200, { production: materializeProductionStory(match[0]) });
     return true;
   }
+  match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/cn\/reimport$/u);
+  if (request.method === "POST" && match) {
+    const body = await readBody(request);
+    if (body.confirmed !== true) {
+      sendJson(response, 409, { error: "confirmation-required", message: "字幕换源会新建版本并迁移匹配的配音，请先确认。" });
+      return true;
+    }
+    if (!reconcileWorkspace(match[0]).tables.ready) throw new Error("请先准备剧情原始表");
+    sendJson(response, 202, startStoryReimport(match[0], { sourceMode: body.sourceMode, preserveVoice: true }));
+    return true;
+  }
   match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/reimport$/u);
   if (request.method === "POST" && match) {
     const body = await readBody(request);

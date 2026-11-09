@@ -524,6 +524,7 @@ function titleText(title) { return title?.TextCn || title?.TextJp || title?.Text
 function actionLabel(action) { return ({
   "production-prepare": "自动准备剧情基线",
   "production-cn-generate": "两轮简中 LLM 校对",
+  "production-cn-reimport": "字幕换源与配音迁移",
   "production-speaker-scan": "查询并识别说话人",
   "production-voice-script-generate": "生成日语配音稿",
   "production-reference-prepare": "拉取角色资源并准备参考音",

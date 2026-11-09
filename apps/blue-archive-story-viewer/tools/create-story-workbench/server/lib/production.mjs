@@ -121,7 +121,7 @@ function trackDigest(rows, extra = {}) {
   return jsonDigest({ rows: rows.map(row => [row.index, row.text]), ...extra });
 }
 
-function scriptDigest(rows, ttsSkippedIndices = [], ttsForcedIndices = []) {
+export function scriptDigest(rows, ttsSkippedIndices = [], ttsForcedIndices = []) {
   return trackDigest(rows, {
     ttsSkippedIndices: [...ttsSkippedIndices].map(Number).sort((left, right) => left - right),
     ttsForcedIndices: [...ttsForcedIndices].map(Number).sort((left, right) => left - right),
