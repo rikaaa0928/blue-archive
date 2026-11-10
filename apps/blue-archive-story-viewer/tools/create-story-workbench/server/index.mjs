@@ -1,3 +1,4 @@
+import { readSourceDefaults, saveSourceDefaults } from './lib/source-defaults.mjs';
 import { readVoiceVolumes, saveVoiceVolume } from "./lib/voice-volume.mjs";
 import { withVoiceOutput } from "./lib/voice-outputs.mjs";
 import http from "node:http";
@@ -399,6 +400,16 @@ async function handleApi(request, response, parsedUrl) {
     const body = await readBody(request);
     sendJson(response, 200, selectCoverCandidate(coverSelectionMatch[0], body.name));
     return true;
+  }
+  if (pathname === "/api/settings/source-defaults") {
+    if (request.method === "GET") {
+      sendJson(response, 200, { settings: readSourceDefaults() });
+      return true;
+    }
+    if (request.method === "PATCH") {
+      sendJson(response, 200, { settings: saveSourceDefaults(await readBody(request)) });
+      return true;
+    }
   }
   if (request.method === "GET" && pathname === "/api/batches") {
     sendJson(response, 200, { batches: listBatches() });

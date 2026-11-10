@@ -1,3 +1,4 @@
+import { readSourceDefaults } from './source-defaults.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hasProduction, productionPaths } from './production.mjs';
@@ -32,9 +33,9 @@ export function batchSourceLocked(item, info) {
   return info.prepared || Boolean(item.startedAt || item.lastAction || item.status === 'running');
 }
 
-export function selectBatchSource({ batchMode = 'inherit', chapterMode, previousSourceMode, versionSourceMode }) {
+export function selectBatchSource({ batchMode = 'inherit', chapterMode, previousSourceMode, versionSourceMode, defaultSourceMode }) {
   const requested = chapterMode ?? batchMode;
-  return concreteSourceMode(requested) || concreteSourceMode(versionSourceMode) || concreteSourceMode(previousSourceMode) || 'auto';
+  return concreteSourceMode(requested) || concreteSourceMode(versionSourceMode) || concreteSourceMode(previousSourceMode) || concreteSourceMode(defaultSourceMode) || 'auto';
 }
 
 export function previousChapterSource(batch, item, sourceInfo = chapterSourceInfo) {
@@ -68,6 +69,7 @@ export function describeBatchSource(batch, item, sourceInfo = chapterSourceInfo)
     chapterMode: batch.params?.chapterSourceModes?.[item.storyId],
     previousSourceMode: previousChapterSource(batch, item, sourceInfo),
     versionSourceMode: info.sourceMode,
+    defaultSourceMode: readSourceDefaults().defaultSourceMode,
   });
   return { sourceLocked: locked, effectiveSourceMode, versionId: info.versionId };
 }

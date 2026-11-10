@@ -7,6 +7,16 @@
       </div>
       <p class="stage-description">按剧情顺序完成共享准备。默认一键采用 LLM 结果、把待确认身份设为 NPC、保留已有默认分支并只为未选择页面补第一个选项，一直执行到录制与完整性验收结束；也可以只推进到人工审核。</p>
 
+      <div class="batch-source-settings">
+        <label>默认数据源
+          <select v-model="defaultSourceMode" :disabled="loadingDefaults || savingDefaults" aria-label="默认数据源">
+            <option value="global">国际服</option><option value="jp">日服</option>
+          </select>
+        </label>
+        <button class="ghost small" :disabled="loadingDefaults || savingDefaults" @click="saveDefaults">{{ savingDefaults ? '保存中…' : '保存默认数据源' }}</button>
+        <small>当前已保存：{{ sourceLabel(savedDefaultSourceMode) }}。没有前序选择时使用；服务端保存，主线和活动批次共用。</small>
+      </div>
+
       <form class="series-search" @submit.prevent="resolveSeries">
         <label>{{ isMain ? 'all 或 StoryId 数字前缀' : '活动 ID、任一 GroupId 或活动名称' }}
           <input v-model.trim="query" :placeholder="isMain ? '例如 all、31 或 31010' : '例如 803 或 10002005'" required />
@@ -38,7 +48,7 @@
           <select v-model="sourceMode" aria-label="批次未开始章节数据源">
             <option value="inherit">沿用前面已选数据源</option><option value="jp">日服</option><option value="global">国际服</option>
           </select>
-          <small>仅影响尚未建立制作基线的章节；没有前序选择时才自动检测。可在各章节单独指定。</small>
+          <small>沿用剧情顺序上最近一次明确选择；没有前序选择时使用上方默认数据源。可在各章节单独指定。</small>
         </label>
         <label class="batch-model-config">简中字幕模型
           <input v-model.trim="cnModel" placeholder="gemini-4-argon" @change="rememberModels" />
@@ -85,7 +95,7 @@
         <div class="batch-source-settings">
           <label>未开始章节默认数据源 <select v-model="batchSourceMode" aria-label="现有批次未开始章节数据源"><option value="inherit">沿用前面已选数据源</option><option value="jp">日服</option><option value="global">国际服</option></select></label>
           <button class="ghost small" :disabled="savingSources" @click="saveBatchSources">{{ savingSources ? '保存中…' : '保存未开始章节设置' }}</button>
-          <small>运行中也可保存，下一章开始前读取；已开始的章节保留原数据源。</small>
+          <small>运行中也可保存，下一章开始前读取。沿用时优先取最近明确选择，无前序时使用默认数据源。</small>
         </div>
         <div class="batch-items">
           <article v-for="item in currentBatch.items" :key="item.storyId">
@@ -133,6 +143,27 @@ const error = ref("");
 const selectionMode = ref("first");
 const firstCount = ref(3);
 const customIds = ref(new Set());
+const defaultSourceMode = ref("global");
+const savedDefaultSourceMode = ref("global");
+const loadingDefaults = ref(true);
+const savingDefaults = ref(false);
+async function loadDefaults() {
+  try {
+    const { settings } = await api("/api/settings/source-defaults");
+    defaultSourceMode.value = settings.defaultSourceMode;
+    savedDefaultSourceMode.value = settings.defaultSourceMode;
+  } catch (cause) { error.value = cause.message; }
+  finally { loadingDefaults.value = false; }
+}
+async function saveDefaults() {
+  savingDefaults.value = true; error.value = "";
+  try {
+    const { settings } = await api("/api/settings/source-defaults", { method: "PATCH", body: JSON.stringify({ defaultSourceMode: defaultSourceMode.value }) });
+    savedDefaultSourceMode.value = settings.defaultSourceMode;
+    if (currentBatch.value) await refreshBatch();
+  } catch (cause) { error.value = cause.message; }
+  finally { savingDefaults.value = false; }
+}
 const sourceMode = ref("inherit");
 const chapterSourceModes = ref({});
 const batchSourceMode = ref("inherit");
@@ -287,6 +318,7 @@ function openItem(item) {
 }
 
 onMounted(async () => {
+  await loadDefaults();
   await loadBatches();
   if (query.value) await resolveSeries();
   pollTimer = window.setInterval(() => { if (running.value) refreshBatch(); }, 1500);
