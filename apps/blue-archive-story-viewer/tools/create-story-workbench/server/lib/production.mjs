@@ -1,3 +1,4 @@
+import { presidentVoiceProfile } from '../../../create-story/president-voice.mjs';
 import { readVoiceVolumes } from "./voice-volume.mjs";
 import { scopeVoiceOutputPaths, saveVoiceOutputSelection, withVoiceOutput, hasVoiceOutputContext } from "./voice-outputs.mjs";
 import fs from "node:fs";
@@ -45,6 +46,7 @@ function pathsFor(identityOrId) {
     cnEdits: path.join(root, "tracks", "cn", "edits"),
     speakers: path.join(root, "tracks", "voice", "speakers.json"),
     speakerEdits: path.join(root, "tracks", "voice", "speaker-edits"),
+    customCharacters: path.join(root, "tracks", "voice", "custom-characters.json"),
     references: path.join(root, "tracks", "voice", "references.json"),
     referenceEdits: path.join(root, "tracks", "voice", "reference-edits"),
     script: path.join(root, "tracks", "voice", "script.json"),
@@ -80,7 +82,7 @@ function textRows(story, field) {
   return story.content.map((unit, index) => ({ index, text: String(unit[field] ?? "") }));
 }
 
-export function buildStoryCharacterNameReferences(story, characterTable = []) {
+export function buildStoryCharacterNameReferences(story, characterTable = [], customCharacters = []) {
   const rowsById = new Map(characterTable.map(rawRow => {
     const row = rawRow?.Bytes ?? rawRow;
     return [Number(row?.CharacterName), row];
@@ -101,10 +103,12 @@ export function buildStoryCharacterNameReferences(story, characterTable = []) {
       });
     }
   }
-  return references;
+  const byKey = new Map(references.map(item => [item.stableKey, item]));
+  for (const item of customCharacters) byKey.set(item.stableKey, { ...item, custom: true });
+  return [...byKey.values()];
 }
 
-function storyCharacterNameReferences(story) {
+function readCharacterReferenceTable() {
   const tablePath = path.join(
     localFilesRoot,
     "player-data",
@@ -114,7 +118,26 @@ function storyCharacterNameReferences(story) {
   const rows = Array.isArray(payload)
     ? payload
     : payload.content ?? payload.DataList ?? [];
-  return buildStoryCharacterNameReferences(story, rows);
+  return rows;
+}
+
+export function addCustomCharacterReference(identityOrId, input, characterTable = readCharacterReferenceTable()) {
+  const paths = ensureProduction(identityOrId);
+  const stableKey = String(input?.stableKey || "").trim();
+  if (!stableKey || stableKey.length > 120 || /[;\r\n]/u.test(stableKey)) throw new Error("请填写有效的韩文稳定 key");
+  const row = characterTable.map(item => item?.Bytes ?? item).find(item => Number(item.CharacterName) === getPlayerCharacterId(stableKey));
+  if (!row) throw new Error("角色库找不到此稳定 key，请检查拼写或先同步角色表");
+  const profile = presidentVoiceProfile(stableKey);
+  const characterName = String(profile?.characterName || row.NameCN || row.NameJP || "").trim();
+  if (!characterName || /^[?？]+$/u.test(characterName)) throw new Error("此稳定 key 尚未关联具名角色，请使用目标角色的稳定 key");
+  const nameCn = String(input.nameCn || "").trim() || (profile?.fake ? "伪会长" : characterName);
+  if (nameCn.length > 120) throw new Error("角色中文名过长");
+  const item = { stableKey, nameCn, nameJp: String(row.NameJP || ""), nameKr: String(row.NameKR || stableKey), characterName };
+  const current = readJson(paths.customCharacters, { items: [] });
+  const items = current.items.filter(existing => existing.stableKey !== stableKey);
+  items.push(item);
+  writeJsonAtomic(paths.customCharacters, { schemaVersion: 1, items, updatedAt: nowIso() });
+  return getProduction(identityOrId, { includeStory: false });
 }
 
 function trackDigest(rows, extra = {}) {
@@ -472,7 +495,7 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
       speakers: {
         ...speakers,
         items: speakerItems,
-        characterNameReferences: storyCharacterNameReferences(baseStory),
+        characterNameReferences: buildStoryCharacterNameReferences(baseStory, readCharacterReferenceTable(), readJson(paths.customCharacters, { items: [] }).items),
         ready: Boolean(speakers.scannedAt && unresolvedSpeakers.length === 0),
         unresolvedCount: unresolvedSpeakers.length,
       },

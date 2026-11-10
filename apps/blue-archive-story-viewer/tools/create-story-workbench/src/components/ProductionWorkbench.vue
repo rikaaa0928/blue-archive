@@ -147,15 +147,20 @@
           <button v-else class="ghost small" :disabled="busy" @click="rescanSpeakers">重新扫描说话人</button>
           <div v-if="production.voice.speakers.scannedAt" class="speaker-review-layout">
             <div class="speaker-exceptions">
-              <details v-if="storyCharacterNameReferences.length" class="story-character-reference" open>
+              <details class="story-character-reference" open>
                 <summary>当前剧情角色名参考（{{ storyCharacterNameReferences.length }}）</summary>
-                <p>团体发言成员必须使用“韩文稳定 key”。点击最右侧按钮即可复制。</p>
+                <p>可补充本篇未实名出场的角色，供未知说话人映射和团队成员选择。点击稳定 key 可复制。</p>
+                <form class="production-toolbar" @submit.prevent="addCustomCharacter">
+                  <label>角色韩文稳定 key<input v-model.trim="customCharacterKey" placeholder="例如 가짜 총학생회장" required :disabled="busy || addingCustomCharacter" /></label>
+                  <label>中文显示名<input v-model.trim="customCharacterName" placeholder="可留空，使用角色库名称" :disabled="busy || addingCustomCharacter" /></label>
+                  <button class="ghost small" :disabled="busy || addingCustomCharacter || !customCharacterKey">{{ addingCustomCharacter ? '添加中…' : '添加自定义角色' }}</button>
+                </form>
                 <div class="story-character-reference-table-wrap">
                   <table>
                     <thead><tr><th>中文名</th><th>日本語名</th><th>한국어名</th><th>韩文稳定 key</th></tr></thead>
                     <tbody>
                       <tr v-for="character in storyCharacterNameReferences" :key="character.stableKey">
-                        <td>{{ character.nameCn || '—' }}</td>
+                        <td>{{ character.nameCn || '—' }}<small v-if="character.custom"> · 自定义</small></td>
                         <td lang="ja">{{ character.nameJp || '—' }}</td>
                         <td lang="ko">{{ character.nameKr || '—' }}</td>
                         <td><button type="button" class="speaker-key-copy" :class="{ copied: copiedSpeakerKey === character.stableKey }" :title="`复制 ${character.stableKey}`" @click="copySpeakerKey(character.stableKey)"><code>{{ character.stableKey }}</code><span>{{ copiedSpeakerKey === character.stableKey ? '已复制' : '复制' }}</span></button></td>
@@ -174,7 +179,7 @@
                 </select>
                 <select v-if="speakerBatchDraft.type === 'character'" v-model="speakerBatchDraft.stableKey" @change="fillBatchSpeakerCharacterName">
                   <option value="">选择目标角色</option>
-                  <option v-for="character in speakerCharacterOptions" :key="character.stableKey" :value="character.stableKey">{{ character.characterName }} · {{ character.stableKey }}</option>
+                  <option v-for="character in speakerCharacterOptions" :key="character.stableKey" :value="character.stableKey">{{ character.displayName || character.characterName }} · {{ character.stableKey }}</option>
                 </select>
                 <button class="primary small" :disabled="!speakerBatchSelection.size || speakerBatchSaving || speakerBatchDraft.type === 'character' && !speakerBatchDraft.stableKey" @click="saveSpeakerBatch">{{ speakerBatchSaving ? '正在保存…' : '应用批量映射' }}</button>
               </div>
@@ -215,12 +220,12 @@
                   </select>
                   <select v-if="speakerDraft[item.stableKey].type === 'character'" v-model="speakerDraft[item.stableKey].stableKey" @change="fillSpeakerCharacterName(item)">
                     <option value="">选择目标角色</option>
-                    <option v-for="character in speakerCharacterOptions" :key="character.stableKey" :value="character.stableKey">{{ character.characterName }} · {{ character.stableKey }}</option>
+                    <option v-for="character in speakerCharacterOptions" :key="character.stableKey" :value="character.stableKey">{{ character.displayName || character.characterName }} · {{ character.stableKey }}</option>
                   </select>
                   <input v-if="speakerDraft[item.stableKey].type === 'character'" v-model.trim="speakerDraft[item.stableKey].characterName" placeholder="中文名" />
                   <select v-if="speakerDraft[item.stableKey].type === 'collective'" :value="''" @change="addCollectiveMember(item, $event.target.value); $event.target.value = ''">
                     <option value="">添加团队成员…</option>
-                    <option v-for="character in speakerCharacterOptions" :key="character.stableKey" :value="character.stableKey">{{ character.characterName }} · {{ character.stableKey }}</option>
+                    <option v-for="character in speakerCharacterOptions" :key="character.stableKey" :value="character.stableKey">{{ character.displayName || character.characterName }} · {{ character.stableKey }}</option>
                   </select>
                   <input v-if="speakerDraft[item.stableKey].type === 'collective'" v-model.trim="speakerDraft[item.stableKey].membersText" placeholder="韩文稳定 key，逗号分隔" />
                   <small v-if="speakerDraft[item.stableKey].type === 'silent'">该角色相关台词不准备参考音、不生成语音；画面、字幕和配音稿保留，可随时恢复角色映射。</small>
@@ -554,6 +559,18 @@ const cnChangedCount = computed(() => (production.value?.story || []).filter(row
 const scriptChangedCount = computed(() => (production.value?.story || []).filter(row => scriptDraft.value[row.index] !== row.TextJpVoice).length);
 function saveCn() { const changes = production.value.story.filter(row => cnDraft.value[row.index] !== row.TextCn).map(row => ({ index: row.index, text: cnDraft.value[row.index] })); mutate("/cn", "PATCH", { changes, note: cnEditNote.value }); }
 function saveScript() { const changes = production.value.story.filter(row => scriptDraft.value[row.index] !== row.TextJpVoice).map(row => ({ index: row.index, text: scriptDraft.value[row.index] })); mutate("/voice-script", "PATCH", { changes, note: scriptEditNote.value }); }
+const customCharacterKey = ref("");
+const customCharacterName = ref("");
+const addingCustomCharacter = ref(false);
+async function addCustomCharacter() {
+  addingCustomCharacter.value = true;
+  try {
+    await api("/character-references", { method: "POST", body: JSON.stringify({ stableKey: customCharacterKey.value, nameCn: customCharacterName.value }) });
+    customCharacterKey.value = ""; customCharacterName.value = "";
+    await load(); emit("changed");
+  } catch (cause) { emit("error", cause); }
+  finally { addingCustomCharacter.value = false; }
+}
 const showAllSpeakers = ref(false);
 const humanSpeakers = computed(() => production.value?.voice.speakers.items.filter(item => showAllSpeakers.value || item.requiresHuman || item.resolution?.type === "silent") || []);
 const storyCharacterNameReferences = computed(() => production.value?.voice.speakers.characterNameReferences || []);
@@ -586,9 +603,10 @@ const speakerCharacterOptions = computed(() => {
   for (const item of storyCharacterNameReferences.value) {
     const candidate = {
       stableKey: item.stableKey,
-      characterName: item.nameCn || item.nameJp || item.nameKr || item.stableKey,
+      displayName: item.nameCn,
+      characterName: item.characterName || item.nameCn || item.nameJp || item.nameKr || item.stableKey,
     };
-    if (isUsableCharacter(candidate) && !byKey.has(item.stableKey)) byKey.set(item.stableKey, candidate);
+    if (isUsableCharacter(candidate) && (!byKey.has(item.stableKey) || item.custom)) byKey.set(item.stableKey, candidate);
   }
   return [...byKey.values()].sort((left, right) =>
     String(left.characterName).localeCompare(String(right.characterName), "zh-CN"));

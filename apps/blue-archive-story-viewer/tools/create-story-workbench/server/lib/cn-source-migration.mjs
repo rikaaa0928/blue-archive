@@ -126,6 +126,8 @@ export function migrateCnSourceVoices(workspace, sourceVersionId, sourceCurrent 
   writeJsonAtomic(paths.speakers, speakers);
   const references = readJson(path.join(oldRoot, 'tracks/voice/references.json'), readJson(paths.references));
   writeJsonAtomic(paths.references, references);
+  const customCharacters = path.join(oldRoot, 'tracks/voice/custom-characters.json');
+  if (fs.existsSync(customCharacters)) fs.copyFileSync(customCharacters, paths.customCharacters);
   for (const name of ['speaker-map.json', 'reference-selections.json']) {
     const resourceRoot = workspace.paths.resources;
     const versionFile = path.join(resourceRoot, sourceVersionId, name);

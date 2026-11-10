@@ -30,6 +30,7 @@ test('migrates both outputs, approvals, source audio, tasks and volume to shifte
     writeReferenceArtifact(workspace.id,{'아로나':['clip']});
     configureVoiceOutputs(workspace.id,{providers:['gufo','zerotts']});
     const sourceRoot=productionPaths(workspace.id).sharedRoot;
+    writeJsonAtomic(productionPaths(workspace.id).customCharacters,{items:[{stableKey:'가짜 총학생회장',nameCn:'伪会长',characterName:'联邦学生会长'}]});
     const snapshots = {};
     for(const provider of ['gufo','zerotts']) withVoiceOutput(provider,()=>{
       const p=productionPaths(workspace.id);
@@ -51,6 +52,7 @@ test('migrates both outputs, approvals, source audio, tasks and volume to shifte
       assert.equal(fs.readFileSync(manifest.tasks['2'].audioPath,'utf8'),provider+' audio');
       assert.ok(manifest.tasks['2'].audioPath.includes('/v002/'));
       assert.equal(production.story[2].TextCn,'');
+      assert.ok(production.voice.speakers.characterNameReferences.some(item=>item.stableKey==='가짜 총학생회장' && item.custom));
       assert.equal(production.voice.script.ready,true);
       assert.equal(production.voice.tts.current,true);
       assert.equal(readJson(p.ttsOutputStory).content[2].VoiceJp,`https://fixture/${provider}/0`);

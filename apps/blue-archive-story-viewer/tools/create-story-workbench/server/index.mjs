@@ -23,6 +23,7 @@ import {
 } from "./lib/cover-batches.mjs";
 import { reconcileWorkspace } from "./lib/reconcile.mjs";
 import {
+  addCustomCharacterReference,
   approveCn,
   approveVoiceScript,
   buildProductionStory,
@@ -609,6 +610,11 @@ async function handleApi(request, response, parsedUrl) {
     sendJson(response, 200, {
       production: setVoiceScriptSkip(match[0], body.index, body.skipped, body.note),
     });
+    return true;
+  }
+  match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/character-references$/u);
+  if (request.method === "POST" && match) {
+    sendJson(response, 200, { production: addCustomCharacterReference(match[0], await readBody(request)) });
     return true;
   }
   match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/speakers\/([^/]+)$/u);
