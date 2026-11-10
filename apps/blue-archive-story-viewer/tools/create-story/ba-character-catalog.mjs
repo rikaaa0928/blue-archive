@@ -578,7 +578,7 @@ export function syncPlayerExcelTablesFromUnpacked() {
   return synced;
 }
 
-function readPlayerStudents() {
+export function readPlayerStudents() {
   const students = yaml.load(fs.readFileSync(playerStudentsYamlPath, "utf8"));
   if (!Array.isArray(students)) {
     throw new Error(`${playerStudentsYamlPath} must contain an array`);

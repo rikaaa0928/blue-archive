@@ -8,7 +8,7 @@ import {
   findRecordingOptionPages,
   parseRecordingOptions,
 } from "../../../create-story/recording-selections.mjs";
-import { getPlayerCharacterId } from "../../../create-story/ba-character-catalog.mjs";
+import { getPlayerCharacterId, readPlayerStudents } from "../../../create-story/ba-character-catalog.mjs";
 import { parseScenarioScriptSpeakers } from "../../../create-story/scenario-script-speakers.mjs";
 import { normalizeCollectiveMemberKeys } from "../../lib/collective-members.mjs";
 import { updateGeneratedMainStoryIndex } from "../../../create-story/generate-main-story-index.mjs";
@@ -119,6 +119,38 @@ function readCharacterReferenceTable() {
     ? payload
     : payload.content ?? payload.DataList ?? [];
   return rows;
+}
+
+export function searchCharacterReferences(query, characterTable = readCharacterReferenceTable(), students = readPlayerStudents()) {
+  const normalize = value => String(value || "").normalize("NFKC").toLowerCase().replace(/\s+/gu, "");
+  const needle = normalize(query).slice(0, 120);
+  if (!needle) return [];
+  const rows = characterTable.map(item => item?.Bytes ?? item);
+  const byId = new Map(rows.map(row => [Number(row.CharacterName), row]));
+  const studentsByJp = new Map(students.map(student => [student.name?.jp, student]));
+  const keys = new Set([...rows.map(row => row.NameKR), "총학생회장", "총학생회장 언노운", "가짜 총학생회장", "가짜 총학생회장 언노운"]);
+  const matches = [];
+  for (const stableKey of keys) {
+    if (!stableKey) continue;
+    const row = byId.get(getPlayerCharacterId(stableKey));
+    if (!row) continue;
+    const profile = presidentVoiceProfile(stableKey);
+    const characterName = String(profile?.characterName || row.NameCN || row.NameJP || "").trim();
+    if (!characterName || /^[?？]+$/u.test(characterName)) continue;
+    const nameCn = profile?.fake ? "伪会长" : characterName;
+    const student = studentsByJp.get(row.NameJP);
+    const fullNames = student ? ["cn", "tw", "jp"].map(language => `${student.familyName?.[language] || ""}${student.name?.[language] || ""}`) : [];
+    const names = [nameCn, characterName, row.NameTW, row.NameJP, stableKey, ...fullNames, ...(student?.nickname || [])].map(normalize);
+    const score = Math.min(...names.map(name => {
+      if (name === needle) return 0;
+      if (name.includes(needle)) return 1;
+      let position = 0;
+      for (const char of name) if (char === needle[position]) position++;
+      return position === needle.length ? 2 : Infinity;
+    }));
+    if (Number.isFinite(score)) matches.push({ stableKey, nameCn, nameJp: row.NameJP || "", characterName, score });
+  }
+  return matches.sort((a, b) => a.score - b.score || a.nameCn.localeCompare(b.nameCn, "zh-CN") || a.stableKey.localeCompare(b.stableKey)).slice(0, 30).map(({ score, ...item }) => item);
 }
 
 export function addCustomCharacterReference(identityOrId, input, characterTable = readCharacterReferenceTable()) {

@@ -149,7 +149,14 @@
             <div class="speaker-exceptions">
               <details class="story-character-reference" open>
                 <summary>当前剧情角色名参考（{{ storyCharacterNameReferences.length }}）</summary>
-                <p>可补充本篇未实名出场的角色，供未知说话人映射和团队成员选择。点击稳定 key 可复制。</p>
+                <p>输入中文名的一部分搜索并选择角色，也可手动填写稳定 key。可补充本篇未实名出场的角色。</p>
+                <label>搜索角色<input v-model.trim="customCharacterQuery" placeholder="输入中文名，例如：会长、纺" :disabled="busy || addingCustomCharacter" /></label>
+                <small v-if="customCharacterSearching">正在搜索…</small>
+                <p v-else-if="customCharacterSearchError">{{ customCharacterSearchError }}</p>
+                <div v-else-if="customCharacterMatches.length" class="production-toolbar">
+                  <button v-for="character in customCharacterMatches" :key="character.stableKey" type="button" class="ghost small" :disabled="busy || addingCustomCharacter" @click="selectCustomCharacter(character)">{{ character.nameCn }} · {{ character.nameJp }} · {{ character.stableKey }}</button>
+                </div>
+                <small v-else-if="customCharacterQuery">没有匹配的角色，可换个名字或手动填写稳定 key。</small>
                 <form class="production-toolbar" @submit.prevent="addCustomCharacter">
                   <label>角色韩文稳定 key<input v-model.trim="customCharacterKey" placeholder="例如 가짜 총학생회장" required :disabled="busy || addingCustomCharacter" /></label>
                   <label>中文显示名<input v-model.trim="customCharacterName" placeholder="可留空，使用角色库名称" :disabled="busy || addingCustomCharacter" /></label>
@@ -561,12 +568,35 @@ function saveCn() { const changes = production.value.story.filter(row => cnDraft
 function saveScript() { const changes = production.value.story.filter(row => scriptDraft.value[row.index] !== row.TextJpVoice).map(row => ({ index: row.index, text: scriptDraft.value[row.index] })); mutate("/voice-script", "PATCH", { changes, note: scriptEditNote.value }); }
 const customCharacterKey = ref("");
 const customCharacterName = ref("");
+const customCharacterQuery = ref("");
+const customCharacterMatches = ref([]);
+const customCharacterSearching = ref(false);
+const customCharacterSearchError = ref("");
+watch([customCharacterQuery, () => props.workspaceId], ([query], previous, onCleanup) => {
+  let stale = false;
+  customCharacterMatches.value = [];
+  customCharacterSearchError.value = "";
+  customCharacterSearching.value = Boolean(query);
+  const timer = setTimeout(async () => {
+    if (!query) return;
+    try {
+      const result = await api(`/character-references?query=${encodeURIComponent(query)}`);
+      if (!stale) customCharacterMatches.value = result.items;
+    } catch (cause) { if (!stale) customCharacterSearchError.value = cause.message; }
+    finally { if (!stale) customCharacterSearching.value = false; }
+  }, 200);
+  onCleanup(() => { stale = true; clearTimeout(timer); });
+});
+function selectCustomCharacter(character) {
+  customCharacterKey.value = character.stableKey;
+  customCharacterName.value = character.nameCn;
+}
 const addingCustomCharacter = ref(false);
 async function addCustomCharacter() {
   addingCustomCharacter.value = true;
   try {
     await api("/character-references", { method: "POST", body: JSON.stringify({ stableKey: customCharacterKey.value, nameCn: customCharacterName.value }) });
-    customCharacterKey.value = ""; customCharacterName.value = "";
+    customCharacterKey.value = ""; customCharacterName.value = ""; customCharacterQuery.value = "";
     await load(); emit("changed");
   } catch (cause) { emit("error", cause); }
   finally { addingCustomCharacter.value = false; }

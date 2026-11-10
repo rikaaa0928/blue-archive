@@ -24,6 +24,7 @@ import {
 import { reconcileWorkspace } from "./lib/reconcile.mjs";
 import {
   addCustomCharacterReference,
+  searchCharacterReferences,
   approveCn,
   approveVoiceScript,
   buildProductionStory,
@@ -613,6 +614,10 @@ async function handleApi(request, response, parsedUrl) {
     return true;
   }
   match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/character-references$/u);
+  if (request.method === "GET" && match) {
+    sendJson(response, 200, { items: searchCharacterReferences(parsedUrl.searchParams.get("query")) });
+    return true;
+  }
   if (request.method === "POST" && match) {
     sendJson(response, 200, { production: addCustomCharacterReference(match[0], await readBody(request)) });
     return true;
