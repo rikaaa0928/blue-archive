@@ -1,3 +1,4 @@
+import { concatenateAudio, defaultReferenceGap } from "./reference-audio.mjs";
 import { presidentVoiceReference } from './president-voice.mjs';
 import { isFakePresident, fakePresidentEffectVersion, applyFakePresidentAudio } from './fake-president-audio.mjs';
 import { splitGufoTtsLines } from "./gufo-text-segments.mjs";
@@ -170,7 +171,7 @@ export function parseArgs(argv) {
     referenceMin: 20,
     referenceMax: 60,
     referenceMinClip: 5,
-    referenceGap: 0.8,
+    referenceGap: defaultReferenceGap,
     force: false,
     changedOnly: false,
     missingOnly: false,
@@ -911,7 +912,7 @@ export function selectReferenceClips(candidates, args, speaker) {
   }
 
   const maximum = args.provider === "gufo" ? Math.min(args.referenceMax, 29.9) : args.referenceMax;
-  const gap = args.provider === "gufo" ? Number(args.referenceGap ?? 0.8) : 0;
+  const gap = args.provider === "gufo" ? Number(args.referenceGap ?? defaultReferenceGap) : 0;
   const selected = [];
   const usedCategories = new Set();
   let totalDuration = 0;
@@ -1007,7 +1008,8 @@ export function prepareReferenceAudio({ args, speaker, characterName, manifest }
       manualSelection.length === cachedSelection.length &&
       manualSelection.every((name, index) => name === cachedSelection[index])
     );
-    if (selectionMatches) {
+    const cachedGap = cached.referenceGap ?? (cachedSelection.length < 3 ? defaultReferenceGap : null);
+    if (selectionMatches && cachedGap === args.referenceGap) {
       const referenceText = mergeTtsLineBreaks(fs.readFileSync(textPath, "utf8").trim());
       const audioFingerprint = referenceAudioFingerprint(audioPath, referenceText);
       manifest.references[referenceKey] = {
@@ -1056,6 +1058,7 @@ export function prepareReferenceAudio({ args, speaker, characterName, manifest }
   const prepared = {
     speaker,
     characterName,
+    referenceGap: args.referenceGap,
     audioPath,
     textPath,
     referenceText,
@@ -1113,58 +1116,6 @@ function prepareNpcReferenceAudio({ speaker, characterName, manifest }) {
   return prepared;
 }
 
-function concatenateAudio(clips, outputPath, gapSeconds) {
-  const args = ["-y"];
-  const labels = [];
-  clips.forEach((clip, index) => {
-    args.push("-i", clip.audioPath);
-    labels.push(`[${index}:a]`);
-  });
-  const silenceInputIndex = clips.length;
-  if (clips.length > 1 && gapSeconds > 0) {
-    args.push("-f", "lavfi", "-t", String(gapSeconds), "-i", "anullsrc=r=44100:cl=mono");
-  }
-
-  const parts = [];
-  clips.forEach((_, index) => {
-    parts.push(
-      `[${index}:a]aresample=44100,aformat=sample_fmts=s16:channel_layouts=mono[a${index}]`
-    );
-  });
-
-  if (clips.length > 1 && gapSeconds > 0) {
-    parts.push(
-      `[${silenceInputIndex}:a]aresample=44100,` +
-        "aformat=sample_fmts=s16:channel_layouts=mono[silence]"
-    );
-  }
-
-  const concatLabels = [];
-  clips.forEach((_, index) => {
-    concatLabels.push(`[a${index}]`);
-    if (index < clips.length - 1 && gapSeconds > 0) {
-      concatLabels.push("[silence]");
-    }
-  });
-  parts.push(`${concatLabels.join("")}concat=n=${concatLabels.length}:v=0:a=1[out]`);
-
-  args.push(
-    "-filter_complex",
-    parts.join(";"),
-    "-map",
-    "[out]",
-    "-ar",
-    "44100",
-    "-ac",
-    "1",
-    "-c:a",
-    "libmp3lame",
-    "-b:a",
-    "128k",
-    outputPath
-  );
-  childProcess.execFileSync("ffmpeg", args, { stdio: "ignore" });
-}
 
 function resolveToken() {
   return (

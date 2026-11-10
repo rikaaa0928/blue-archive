@@ -1,4 +1,5 @@
 import { readSourceDefaults, saveSourceDefaults } from './lib/source-defaults.mjs';
+import { previewReferenceAudio, defaultReferenceGap } from '../../create-story/reference-audio.mjs';
 import { readVoiceVolumes, saveVoiceVolume } from "./lib/voice-volume.mjs";
 import { withVoiceOutput } from "./lib/voice-outputs.mjs";
 import http from "node:http";
@@ -671,6 +672,22 @@ async function handleApi(request, response, parsedUrl) {
       return true;
     }
     const selected = production.voice.references.selections[speaker] ?? [];
+    const combined = parsedUrl.searchParams.get("combined");
+    if (combined !== null) {
+      const names = JSON.parse(combined);
+      if (!Array.isArray(names) || !names.length || names.some(name => typeof name !== "string")) throw new Error("Select reference clips to preview");
+      const available = new Map(fs.readdirSync(voiceDirectory)
+        .filter(name => resourceAudioExtensions.has(path.extname(name).toLowerCase()))
+        .map(name => [path.basename(name, path.extname(name)), name]));
+      const clips = [...new Set(names)].map(name => {
+        if (!available.has(name)) throw new Error(`Unknown reference clip: ${name}`);
+        return { audioPath: assertInsideDirectory(voiceDirectory, path.join(voiceDirectory, available.get(name)), "reference clip") };
+      });
+      const audio = previewReferenceAudio(clips);
+      response.writeHead(200, { "Content-Type": "audio/mpeg", "Content-Length": audio.length, "Cache-Control": "no-store" });
+      response.end(audio);
+      return true;
+    }
     const clips = fs.readdirSync(voiceDirectory)
       .filter(name => resourceAudioExtensions.has(path.extname(name).toLowerCase()))
       .sort((left, right) => left.localeCompare(right, "zh-CN"))
@@ -684,7 +701,7 @@ async function handleApi(request, response, parsedUrl) {
           audioUrl: `${pathname}?audio=${encodeURIComponent(name)}`,
         };
       });
-    sendJson(response, 200, { speaker, characterName: resolved.characterName, selected, clips });
+    sendJson(response, 200, { speaker, characterName: resolved.characterName, selected, clips, gapSeconds: defaultReferenceGap });
     return true;
   }
   if (request.method === "PUT" && match) {

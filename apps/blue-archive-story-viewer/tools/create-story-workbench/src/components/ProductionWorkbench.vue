@@ -259,6 +259,11 @@
             </aside>
             <section v-if="referenceDetail">
               <div class="section-title"><div><h3>{{ referenceDetail.characterName }}</h3><small>已选 {{ referenceSelected.size }} 段，可试听后调整</small></div><button class="primary small" @click="saveReference">保存选择</button></div>
+              <div v-if="referenceSelected.size" class="reference-full-preview">
+                <b>完整参考语音试听</b>
+                <p class="muted">按当前勾选顺序拼接，每段间隔 {{ referenceDetail.gapSeconds }} 秒；试听无需保存，调整后请保存选择。</p>
+                <audio :key="referencePreviewUrl" controls preload="none" :src="referencePreviewUrl" aria-label="完整参考语音试听" />
+              </div>
               <article v-for="clip in referenceDetail.clips" :key="clip.name">
                 <label><input type="checkbox" :checked="referenceSelected.has(clip.name)" @change="toggleReference(clip.name, $event.target.checked)" /> {{ clip.name }}</label>
                 <p>{{ clip.text }}</p><audio controls preload="none" :src="clip.audioUrl" />
@@ -487,6 +492,7 @@ const adaptiveFrames = ref(true);
 const encoderBackend = ref('webcodecs');
 const encoderQueue = ref(12);
 const activeReferenceSpeaker = ref(""); const referenceDetail = ref(null); const referenceSelected = ref(new Set());
+const referencePreviewUrl = computed(() => `/api/workspaces/${encodeURIComponent(props.workspaceId)}/production/references/${encodeURIComponent(activeReferenceSpeaker.value)}?combined=${encodeURIComponent(JSON.stringify([...referenceSelected.value]))}`);
 const speakerContextStory = ref(null); const speakerPlayerIndex = ref(undefined);
 const activeSpeakerKey = ref(""); const activeSpeakerIndex = ref(null); const speakerOccurrenceSelection = ref({});
 const speakerPlayerReady = ref(false); const pendingSpeakerIndex = ref(null); const locatedSpeakerIndex = ref(null);
@@ -677,7 +683,7 @@ async function saveSpeakerBatch() {
   } catch (cause) { emit("error", cause); }
   finally { speakerBatchSaving.value = false; }
 }
-async function loadReference(stableKey) { try { activeReferenceSpeaker.value = stableKey; referenceDetail.value = await api(`/references/${encodeURIComponent(stableKey)}`); referenceSelected.value = new Set(referenceDetail.value.selected); } catch (cause) { emit("error", cause); } }
+async function loadReference(stableKey) { try { referenceDetail.value = null; activeReferenceSpeaker.value = stableKey; const detail = await api(`/references/${encodeURIComponent(stableKey)}`); if (activeReferenceSpeaker.value !== stableKey) return; referenceDetail.value = detail; referenceSelected.value = new Set(detail.selected); } catch (cause) { emit("error", cause); } }
 function toggleReference(name, checked) { const next = new Set(referenceSelected.value); if (checked) next.add(name); else next.delete(name); referenceSelected.value = next; }
 async function saveReference() { const stableKey = activeReferenceSpeaker.value; try { await api(`/references/${encodeURIComponent(stableKey)}`, { method: "PUT", body: JSON.stringify({ selected: [...referenceSelected.value], note: `人工微调 ${stableKey} 参考音` }) }); await load(); await loadReference(stableKey); } catch (cause) { emit("error", cause); } }
 const skippedSet = computed(() => new Set(production.value?.voice.script.effectiveSkippedIndices || []));
