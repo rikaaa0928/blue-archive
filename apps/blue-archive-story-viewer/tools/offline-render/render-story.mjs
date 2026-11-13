@@ -17,6 +17,7 @@ import { startSvtEncoder } from './svt-encoder.mjs';
 import { createAssetCache, normalizeAssetUrl } from './asset-cache.mjs';
 import { createSerialProcessRunner } from './serial-process.mjs';
 import { createAssetFileServer } from './asset-file-server.mjs';
+import { ensureEnhancedImage } from './enhanced-image-cache.mjs';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(root, '../..');
 const require = createRequire(path.join(appRoot, 'scripts/record-story/package.json'));
@@ -117,20 +118,16 @@ async function main() {
     const binary = process.env.REAL_ESRGAN_BIN ? configuredPath(process.env.REAL_ESRGAN_BIN) : "";
     const enhanced = `${file}.sr${scale}.png`;
     if (!enhancements.has(enhanced)) {
-      const work = (async () => {
-        if (fs.existsSync(enhanced)) return;
-        if (!binary || !fs.existsSync(binary)) throw new Error('REAL_ESRGAN_BIN is required for uncached super-resolution assets');
-        const temporary = `${enhanced}.${process.pid}.tmp.png`;
-        try {
+      const work = ensureEnhancedImage({ output: enhanced, width: entry.width * scale, height: entry.height * scale,
+        onInvalid: error => console.warn(`[super-resolution] Rebuilding invalid cache ${enhanced}: ${error.message.split('\n')[0]}`),
+        generate: async temporary => {
+          if (!binary || !fs.existsSync(binary)) throw new Error('REAL_ESRGAN_BIN is required for uncached super-resolution assets');
           await runSuperResolution(binary, ['-i', file, '-o', temporary, '-s', String(scale), '-n', 'realesr-animevideov3', '-m', configuredPath(process.env.REAL_ESRGAN_MODELS, path.join(path.dirname(binary), 'models')), '-j', '1:1:1', '-t', '128']);
-          mediaInfo(temporary);
-          fs.renameSync(temporary, enhanced);
-        } finally { fs.rmSync(temporary, { force: true }); }
-      })();
+        } });
       enhancements.set(enhanced, work);
     }
-    await enhancements.get(enhanced);
-    entry.superResolution = { model: 'realesr-animevideov3', scale, file: enhanced, ...mediaInfo(enhanced).streams[0] };
+    const info = await enhancements.get(enhanced);
+    entry.superResolution = { model: 'realesr-animevideov3', scale, file: enhanced, ...info };
     return enhanced;
   }
   await context.route(/^https:\/\//, async route => {
