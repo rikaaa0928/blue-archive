@@ -28,8 +28,12 @@ async function api(key = '', body?: any) {
 }
 async function load() {
   if (working.value) return;
+  const workspaceId = props.workspaceId;
   loading.value = true;
-  try { voices.value = (await api()).voices.map(voice => ({ ...voice, draft: voice.description })); }
+  try {
+    const payload = await api();
+    if (props.workspaceId === workspaceId) voices.value = payload.voices.map(voice => ({ ...voice, draft: voice.description }));
+  }
   catch (cause) { emit('error', cause); }
   finally { loading.value = false; }
 }
@@ -52,7 +56,7 @@ async function generate(voice: any) {
   } catch (cause) { emit('error', cause); }
   finally { working.value = ''; }
 }
-watch(() => [props.workspaceId, JSON.stringify(props.speakers.map(item => [item.stableKey, item.resolution?.type]))], load, { immediate: true });
+watch([() => props.workspaceId, () => JSON.stringify(props.speakers.map(item => [item.stableKey, item.resolution?.type]))], load, { immediate: true });
 </script>
 
 <style scoped>

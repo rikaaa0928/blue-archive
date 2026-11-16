@@ -120,7 +120,7 @@ export async function analyzeNpcVoice(options, { story, characterName = '', clie
     schema: { type: 'object', properties: { description: { type: 'string' }, analysis: { type: 'string' } }, required: ['description', 'analysis'], additionalProperties: false },
   });
   const result = JSON.parse(responseText(response).replace(/^```(?:json)?\s*|\s*```$/gu, ''));
-  if (JSON.stringify(read(identity.profileFile, {})) !== JSON.stringify(before)) throw new Error('音色方案已被修改，请刷新后重试分析');
+  if (npcVoiceIdentity(options).id !== identity.id || JSON.stringify(read(identity.profileFile, {})) !== JSON.stringify(before)) throw new Error('音色方案已被修改，请刷新后重试分析');
   return saveNpcVoice(options, result);
 }
 
