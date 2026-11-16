@@ -15,6 +15,30 @@ export const npcReferenceText = npcReferenceScript.replace(/<\/?(?:whisper|empha
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 const read = (file, fallback = null) => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : fallback;
 export const npcVoiceRoot = () => configuredPath(process.env.BA_NPC_VOICE_ROOT, '.local-files/tts/npc-voices');
+async function acquireLock(directory, name) {
+  fs.mkdirSync(directory, { recursive: true });
+  const file = path.join(directory, name);
+  const deadline = Date.now() + 1_200_000;
+  while (true) {
+    try {
+      const descriptor = fs.openSync(file, 'wx');
+      fs.writeFileSync(descriptor, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+      return () => { fs.closeSync(descriptor); fs.rmSync(file, { force: true }); };
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      // A crashed CLI must not permanently block the shared voice. Never
+      // remove a live owner's lock merely because synthesis is slow.
+      let owner;
+      try { owner = read(file)?.pid; } catch {}
+      if (Number.isInteger(owner) && owner > 0) {
+        try { process.kill(owner, 0); }
+        catch (error) { if (error.code === 'ESRCH') { fs.rmSync(file, { force: true }); continue; } }
+      }
+      if (Date.now() >= deadline) throw new Error('等待 NPC 参考音生成超时，请检查正在运行的生成任务');
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+  }
+}
 function write(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temporary = `${file}.${crypto.randomUUID()}.tmp`;
@@ -102,20 +126,14 @@ export async function analyzeNpcVoice(options, { story, characterName = '', clie
 
 export async function generateNpcReference(options, { request = requestGufoSpeech, baseUrl = process.env.GUFO_API_URL || 'http://192.168.0.121:8080/v1', apiKey = process.env.GUFO_API_KEY || '', model = process.env.GUFO_TTS_MODEL || 'fish-drama-3', probe } = {}) {
   const identity = npcVoiceIdentity(options);
-  const profile = getNpcVoice(options);
-  const description = validateDescription(profile.description);
   const directory = path.dirname(identity.profileFile);
-  fs.mkdirSync(directory, { recursive: true });
-  const lock = path.join(directory, 'generating.lock');
-  let descriptor;
-  try { descriptor = fs.openSync(lock, 'wx'); }
-  catch { throw new Error('这个 NPC 的参考音正在生成；若进程异常退出，请先检查生成任务再清理 generating.lock'); }
+  const release = await acquireLock(directory, 'generating.lock');
   const seed = crypto.randomInt(0, 0x100000000);
   const file = `${Date.now()}-${crypto.randomUUID()}.wav`;
   const audioPath = path.join(directory, file);
   let published = false;
   try {
-    fs.writeFileSync(descriptor, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+    const description = validateDescription(getNpcVoice(options).description);
     // A single request preserves one voice throughout the audition. No clone
     // audio, preset ID, or per-line split is used for voice design.
     const input = `<|speaker:0|>[${description}]${npcReferenceScript}`;
@@ -125,22 +143,27 @@ export async function generateNpcReference(options, { request = requestGufoSpeec
     if (!(duration >= 8 && duration <= 30)) throw new Error(`参考音时长 ${duration.toFixed(2)} 秒，不在 8–30 秒范围；请调整语速描述后重试`);
     execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', audioPath, '-f', 'null', '-']);
     const current = read(identity.profileFile, {});
-    if (current.description !== description) throw new Error('生成期间音色方案已修改，本次音频未应用，请重新生成');
+    if (current.description !== description || npcVoiceIdentity(options).id !== identity.id) throw new Error('生成期间音色方案已修改，本次音频未应用，请重新生成');
     const audioFingerprint = hash(Buffer.concat([bytes, Buffer.from('\0' + npcReferenceText)]));
     write(identity.profileFile, { ...current, reference: { file, description, text: npcReferenceText, input, duration, audioFingerprint, seed, model, createdAt: new Date().toISOString() } });
     published = true;
     return getNpcVoice(options);
   } finally {
     if (!published) fs.rmSync(audioPath, { force: true });
-    fs.closeSync(descriptor); fs.rmSync(lock, { force: true });
+    release();
   }
 }
 
 export async function ensureNpcReference(options, dependencies = {}) {
-  let profile = getNpcVoice(options);
-  if (!profile.description) profile = await analyzeNpcVoice(options, dependencies);
-  if (!profile.audioReady || profile.outdated) profile = await generateNpcReference(options, dependencies);
-  return { speaker: `__npc_designed__:${profile.id}`, characterName: `${dependencies.characterName || options.speaker} [NPC-${profile.id}]`,
-    npcVoiceId: profile.id, presetReference: false, audioPath: profile.audioPath, referenceText: npcReferenceText,
-    audioFingerprint: profile.reference.audioFingerprint, totalDuration: profile.reference.duration, clips: [] };
+  // Both TTS providers and overlapping chapter jobs prepare the same shared
+  // voice once, instead of racing their LLM analysis and reference generation.
+  const release = await acquireLock(path.dirname(npcVoiceIdentity(options).profileFile), 'preparing.lock');
+  try {
+    let profile = getNpcVoice(options);
+    if (!profile.description) profile = await analyzeNpcVoice(options, dependencies);
+    if (!profile.audioReady || profile.outdated) profile = await generateNpcReference(options, dependencies);
+    return { speaker: `__npc_designed__:${profile.id}`, characterName: `${dependencies.characterName || options.speaker} [NPC-${profile.id}]`,
+      npcVoiceId: profile.id, presetReference: false, audioPath: profile.audioPath, referenceText: npcReferenceText,
+      audioFingerprint: profile.reference.audioFingerprint, totalDuration: profile.reference.duration, clips: [] };
+  } finally { release(); }
 }

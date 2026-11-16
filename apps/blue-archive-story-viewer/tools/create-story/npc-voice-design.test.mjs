@@ -82,3 +82,15 @@ test('LLM receives contextual evidence and saves an editable brief using Respons
   assert.match(result.analysis, /推测/u);
   assert.match(result.description, /dry/u);
 });
+
+test('parallel provider preparations generate one shared reference', async t => {
+  const { options, bytes } = fixture(t);
+  saveNpcVoice(options, { description: 'a clear youthful voice' });
+  let calls = 0;
+  const request = async () => { calls++; await new Promise(resolve => setTimeout(resolve, 30)); return bytes; };
+  const [left, right] = await Promise.all([
+    ensureNpcReference(options, { request }), ensureNpcReference(options, { request }),
+  ]);
+  assert.equal(calls, 1);
+  assert.equal(left.audioFingerprint, right.audioFingerprint);
+});
