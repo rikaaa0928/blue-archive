@@ -98,7 +98,7 @@ test("allows conflicting readings when every occurrence is explicitly tagged", (
   );
 });
 
-test("rejects a bare occurrence when the same surface has conflicting readings", () => {
+test("strict opt-in diagnostic reports bare occurrences with conflicting readings", () => {
   const scan = scanRubyMappings([
     "[ruby=りくわかく]六和閣[/ruby]",
     "[ruby=ここ]六和閣[/ruby]",
@@ -115,4 +115,23 @@ test("rejects a bare occurrence when the same surface has conflicting readings",
     () => assertNoAmbiguousUnannotatedRuby(scan, "event/10014/example.json"),
     /manual resolution required:[\s\S]*六和閣[\s\S]*content indices 2/,
   );
+});
+
+test('201010 keeps local 天才 and 超人 readings without changing bare 連邦生徒会長', () => {
+  const source = [
+    'おおかた、[ruby=超人]連邦生徒会長[/ruby]のようにならなければ。',
+    '……連邦生徒会長ならこうしていたはずです。',
+    '私は、連邦生徒会長から権限を委任された代行。',
+    '私は凡人です。[ruby=天才]連邦生徒会長[/ruby]との溝を埋めるには。',
+  ];
+  const mappings = collectRubyMappings(source);
+  assert.deepEqual(mappings, []);
+  assert.deepEqual(source.map(text => replaceRubySurfaceTextWithReadings(text, mappings)), [
+    'おおかた、超人のようにならなければ。',
+    '……連邦生徒会長ならこうしていたはずです。',
+    '私は、連邦生徒会長から権限を委任された代行。',
+    '私は凡人です。天才との溝を埋めるには。',
+  ]);
+  assert.equal(replaceRubySurfaceTextWithReading(source.join(' '), source.join(' ')),
+    'おおかた、超人のようにならなければ。 ……連邦生徒会長ならこうしていたはずです。 私は、連邦生徒会長から権限を委任された代行。 私は凡人です。天才との溝を埋めるには。');
 });

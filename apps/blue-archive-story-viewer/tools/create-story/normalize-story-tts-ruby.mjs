@@ -3,7 +3,6 @@ import fs from "node:fs";
 import path from "node:path";
 import url from "node:url";
 import {
-  assertNoAmbiguousUnannotatedRuby,
   replaceRubySurfaceTextWithReadings,
   scanRubyMappings,
 } from "./tts-text-normalization.mjs";
@@ -163,10 +162,6 @@ function main() {
     const beforeDigest = collectiveScanDigest(story);
     const rubyScan = scanRubyMappings(
       story.content.map(unit => unit.TextJp),
-    );
-    assertNoAmbiguousUnannotatedRuby(
-      rubyScan,
-      path.relative(appRoot, file).split(path.sep).join("/"),
     );
     const changes = normalizeStory(story, rubyScan.mappings);
     if (changes.length === 0) continue;

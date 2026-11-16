@@ -33,9 +33,9 @@ export function scanRubyMappings(values) {
     } else {
       const unannotatedIndices = [];
       for (let index = 0; index < values.length; index++) {
-        // Ruby-tagged occurrences are already unambiguous and will be expanded
-        // from their own annotation. Only bare occurrences require a single
-        // story-wide reading.
+        // Multiple annotations can be deliberate local wordplay. Keep them
+        // local and leave bare occurrences unchanged rather than choosing one
+        // of these readings for the entire story.
         const bareText = String(values[index] ?? "").replace(
           /\[ruby=[^\]\r\n]+\][\s\S]*?\[\/ruby\]/gi,
           "",
@@ -75,7 +75,6 @@ export function assertNoAmbiguousUnannotatedRuby(scan, context = "story") {
 
 export function collectRubyMappings(values) {
   const scan = scanRubyMappings(values);
-  assertNoAmbiguousUnannotatedRuby(scan);
   return scan.mappings;
 }
 

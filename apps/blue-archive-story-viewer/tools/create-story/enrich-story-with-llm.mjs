@@ -14,7 +14,6 @@ import {
   normalizeTextJpVoice,
 } from "./shared-config.mjs";
 import {
-  assertNoAmbiguousUnannotatedRuby,
   replaceRubySurfaceTextWithReadings,
   scanRubyMappings,
 } from "./tts-text-normalization.mjs";
@@ -634,7 +633,6 @@ async function main() {
   const rubyScan = scanRubyMappings(
     story.content.map(unit => unit.TextJp),
   );
-  assertNoAmbiguousUnannotatedRuby(rubyScan, storyPath);
   const rubyMappings = rubyScan.mappings;
   const textUnits = collectTextUnits(story, rubyMappings);
   let targets = textUnits.filter(unit =>
