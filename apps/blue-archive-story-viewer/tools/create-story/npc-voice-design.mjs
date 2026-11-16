@@ -74,15 +74,13 @@ export function saveNpcVoice(options, { description, analysis } = {}) {
 
 export function npcContext(story, speaker) {
   const rows = story.content || [];
-  const selected = new Set();
-  rows.forEach((unit, index) => {
-    if (parseScenarioScriptSpeakers(unit).dialogueSpeaker !== speaker) return;
-    for (let i = Math.max(0, index - 1); i <= Math.min(rows.length - 1, index + 1); i++) selected.add(i);
-  });
-  return [...selected].slice(0, 90).map(index => ({ index,
-    speaker: parseScenarioScriptSpeakers(rows[index]).dialogueSpeaker,
-    textJp: String(rows[index].TextJp || '').slice(0, 700), textCn: String(rows[index].TextCn || '').slice(0, 700),
-  }));
+  // Voice design needs only this NPC's delivery/personality evidence. Avoid
+  // sending the complete story, other characters' lines, or engine scripts.
+  return rows.map((unit, index) => ({ unit, index }))
+    .filter(({ unit }) => parseScenarioScriptSpeakers(unit).dialogueSpeaker === speaker)
+    .slice(0, 12).map(({ unit, index }) => ({ index,
+      textJp: String(unit.TextJp || '').slice(0, 350), textCn: String(unit.TextCn || '').slice(0, 150),
+    }));
 }
 
 export async function analyzeNpcVoice(options, { story, characterName = '', client, model = 'gemini-4-argon' } = {}) {
