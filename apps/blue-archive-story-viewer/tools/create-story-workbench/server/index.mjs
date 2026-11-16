@@ -1,4 +1,6 @@
 import { readSourceDefaults, saveSourceDefaults } from './lib/source-defaults.mjs';
+import { listNpcVoices, npcVoiceOptions, updateNpcVoice } from './lib/npc-voices.mjs';
+import { getNpcVoice } from '../../create-story/npc-voice-design.mjs';
 import { previewReferenceAudio, defaultReferenceGap } from '../../create-story/reference-audio.mjs';
 import { readVoiceVolumes, saveVoiceVolume } from "./lib/voice-volume.mjs";
 import { withVoiceOutput } from "./lib/voice-outputs.mjs";
@@ -637,6 +639,21 @@ async function handleApi(request, response, parsedUrl) {
     sendJson(response, 200, {
       production: updateSpeakerResolutions(match[0], body.stableKeys, body.resolution, body.note),
     });
+    return true;
+  }
+  match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/npc-voices(?:\/([^/]+))?$/u);
+  if (match && request.method === 'GET') {
+    if (match[1] && parsedUrl.searchParams.has('audio')) {
+      const { options } = npcVoiceOptions(match[0], match[1]);
+      const profile = getNpcVoice(options);
+      if (!profile.audioReady) throw new Error('NPC 参考音尚未生成');
+      serveMedia(request, response, profile.audioPath, 'audio/wav');
+    } else sendJson(response, 200, { voices: listNpcVoices(match[0]) });
+    return true;
+  }
+  if (match?.[1] && request.method === 'POST') {
+    const body = await readBody(request);
+    sendJson(response, 200, { voice: await updateNpcVoice(match[0], match[1], body.action, body) });
     return true;
   }
   match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/references$/u);

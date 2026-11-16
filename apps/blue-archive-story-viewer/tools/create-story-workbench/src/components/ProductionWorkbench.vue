@@ -223,7 +223,7 @@
                 </div>
                 <div class="speaker-resolution-fields">
                   <select v-model="speakerDraft[item.stableKey].type">
-                    <option value="character">映射到角色</option><option value="npc">使用预制 NPC 音色</option><option value="silent">暂不配音（声音留空）</option><option v-if="item.reason === 'collective-speaker'" value="collective">团体发言成员</option>
+                    <option value="character">映射到角色</option><option value="npc">使用设计 NPC 音色</option><option value="silent">暂不配音（声音留空）</option><option v-if="item.reason === 'collective-speaker'" value="collective">团体发言成员</option>
                   </select>
                   <select v-if="speakerDraft[item.stableKey].type === 'character'" v-model="speakerDraft[item.stableKey].stableKey" @change="fillSpeakerCharacterName(item)">
                     <option value="">选择目标角色</option>
@@ -248,6 +248,7 @@
               <p class="muted">点击左侧任意“▶ #行号”会在同一个播放器内定位，不会重新从剧情开头播放。</p>
             </aside>
           </div>
+          <NpcVoiceDesigner v-if="production.voice.speakers.scannedAt" :workspace-id="workspaceId" :speakers="production.voice.speakers.items" :busy="busy" @error="emit('error', $event)" />
           <div class="reference-summary">
             <div><b>参考音</b><small>{{ production.voice.references.ready ? '已有选择，可随时进入微调' : '等待一键自动准备' }}</small></div>
             <button class="primary" :disabled="!production.voice.speakers.ready || busy" @click="run('production-reference-prepare')">一键拉取并自动选择</button>
@@ -442,6 +443,7 @@
 <script setup lang="ts">
 import { initialTtsProviders, rememberTtsProviders } from "../../lib/tts-provider-defaults.mjs";
 import VoiceAudio from "./VoiceAudio.vue";
+import NpcVoiceDesigner from './NpcVoiceDesigner.vue';
 import { computed, defineComponent, h, nextTick, onMounted, ref, watch } from "vue";
 import StoryPlayer from "ba-story-player";
 import { parseCollectiveMemberKeys } from "../../lib/collective-members.mjs";

@@ -3,6 +3,7 @@ import { presidentVoiceReference } from './president-voice.mjs';
 import { isFakePresident, fakePresidentEffectVersion, applyFakePresidentAudio } from './fake-president-audio.mjs';
 import { splitGufoTtsLines } from "./gufo-text-segments.mjs";
 import { gufoNpcReference } from "./npc-reference.mjs";
+import { npcVoiceIdentity, getNpcVoice, ensureNpcReference } from "./npc-voice-design.mjs";
 import { requestGufoSpeech } from "./gufo-api-client.mjs";
 import { mergeTtsLineBreaks, zeroTtsRequestText } from "./tts-text-layout.mjs";
 import { configuredPath, parseLocalJson, serializeLocalJson } from "./local-paths.mjs";
@@ -1906,6 +1907,16 @@ async function main() {
     0,
   );
   const skippedIndices = new Set(args.skipIndices);
+  // Keep the source NPC identity before the legacy anonymous fallback merges
+  // it. The shared voice registry also honors the page's chapter-only override.
+  for (const line of extractedVoiceLines) {
+    if (line.speaker !== npcSpeakerKey) continue;
+    const sourceSpeaker = line.sourceSpeaker || npcSpeakerKey;
+    const identity = npcVoiceIdentity({ speaker: sourceSpeaker, storyId });
+    line.speaker = `__npc_designed__:${identity.id}`;
+    line.characterName = speakerMap[sourceSpeaker] || sourceSpeaker;
+    line.npcSourceSpeaker = sourceSpeaker;
+  }
   const allVoiceLines = extractedVoiceLines.filter(line => !skippedIndices.has(line.index));
   const manifestPath = resolveManifestPath(args, storyId);
   const loadedManifest = loadManifest(manifestPath);
@@ -1934,7 +1945,12 @@ async function main() {
   } else {
     voiceLines = args.changedOnly
       ? allVoiceLines.filter(line =>
-        (loadedManifest.tasks?.[String(line.index)]?.provider || "zerotts") !== args.provider || isChangedSincePublish(
+        (loadedManifest.tasks?.[String(line.index)]?.provider || "zerotts") !== args.provider ||
+        (line.npcSourceSpeaker && (() => {
+          const profile = getNpcVoice({ speaker: line.npcSourceSpeaker, storyId });
+          return profile.outdated || !profile.audioReady || loadedManifest.tasks?.[String(line.index)]?.speaker !== line.speaker ||
+            loadedManifest.references?.[line.speaker]?.audioFingerprint !== profile.reference?.audioFingerprint;
+        })()) || isChangedSincePublish(
           line,
           loadedManifest.tasks?.[String(line.index)],
           story.content[line.index],
@@ -2025,7 +2041,8 @@ async function main() {
     ["prepare", "upload", "tasks", "all"].includes(args.stage)
   ) {
     for (const [speaker, characterName] of speakers) {
-      const reference = prepareReferenceAudio({
+      const npcLine = voiceLines.find(line => line.speaker === speaker && line.npcSourceSpeaker);
+      const reference = npcLine ? (manifest.references[speaker] = await ensureNpcReference({ speaker: npcLine.npcSourceSpeaker, storyId }, { story, characterName })) : prepareReferenceAudio({
         args,
         speaker,
         characterName,
