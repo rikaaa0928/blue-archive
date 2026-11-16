@@ -49,15 +49,22 @@ function exportJapaneseStory(chapter, series, params, batchPath) {
   updateBatch(batchPath, { storyId: chapter.storyId, status: "queued", japaneseRows });
 }
 
-async function prepareCharacterVersions(params) {
+export async function prepareCharacterVersions(params, {
+  download = downloadCharacter, resolve = resolveCharacterImageReferences, warn = console.warn,
+} = {}) {
   for (const resourceName of new Set(Object.values(params.characterVersions ?? {}).map(String))) {
     const characterRoot = path.join(localFilesRoot, "ba-characters");
-    if (resolveCharacterImageReferences(characterRoot, resourceName).primaryPath) continue;
+    if (resolve(characterRoot, resourceName).primaryPath) continue;
     console.log(`Preparing cover reference resources for ${resourceName}...`);
-    await downloadCharacter(resourceName, characterRoot, {
-      referencesOnly: true,
-      outputName: resourceName,
-    });
+    try {
+      await download(resourceName, characterRoot, {
+        referencesOnly: true,
+        outputName: resourceName,
+      });
+    } catch (error) {
+      if (error.code !== 'CHARACTER_NOT_FOUND') throw error;
+      warn(`[封面参考图] 跳过「${resourceName}」：角色资源源站无精确匹配，继续使用其他可用角色参考图。`);
+    }
   }
 }
 

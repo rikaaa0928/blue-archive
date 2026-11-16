@@ -485,6 +485,14 @@ function extensionFromUrl(sourceUrl, fallback = ".png") {
   return extension || fallback;
 }
 
+export class CharacterNotFoundError extends Error {
+  constructor(name) {
+    super(`未精确找到角色「${name}」（仅匹配正式名或完整别名）`);
+    this.name = 'CharacterNotFoundError';
+    this.code = 'CHARACTER_NOT_FOUND';
+  }
+}
+
 export async function downloadCharacter(name, outputBase, { referencesOnly = false, outputName = "" } = {}) {
   console.log("═══ 蔚蓝档案角色资源下载器 ═══");
   console.log(`搜索角色: ${name}\n`);
@@ -494,7 +502,7 @@ export async function downloadCharacter(name, outputBase, { referencesOnly = fal
   console.log(`  共加载 ${characters.length} 个角色`);
   const character = searchCharacter(characters, name);
   if (!character) {
-    throw new Error(`未精确找到角色「${name}」（仅匹配正式名或完整别名）`);
+    throw new CharacterNotFoundError(name);
   }
 
   const characterName = character.name;
