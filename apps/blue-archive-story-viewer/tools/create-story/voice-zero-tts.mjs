@@ -108,6 +108,7 @@ Options:
                             manual speaker-to-clip basename selections from workbench
   --tts-provider <name>     zerotts (default) or gufo
   --model <model>           TTS model (GUFO default: fish-drama-3), default: ${defaultModel}
+  --npc-analysis-model <model>  NPC voice design LLM; supplied by voice-script settings
   --tts-base-url <url>      ZeroTTS base url, default: ${defaultTtsBaseUrl}
   --chunk-length <n>        ZeroTTS chunkLength, default: 300
   --temperature <n>         temperature, default: GUFO 1.0 / ZeroTTS 0.8
@@ -160,6 +161,7 @@ export function parseArgs(argv) {
     stage: "prepare",
     provider: process.env.STORY_TTS_PROVIDER || "zerotts",
     model: "",
+    npcAnalysisModel: "",
     ttsBaseUrl: "",
     chunkLength: 300,
     temperature: undefined,
@@ -220,6 +222,9 @@ export function parseArgs(argv) {
         break;
       case "--model":
         args.model = readOptionValue(argv, ++index, arg);
+        break;
+      case "--npc-analysis-model":
+        args.npcAnalysisModel = readOptionValue(argv, ++index, arg);
         break;
       case "--tts-base-url":
         args.ttsBaseUrl = readOptionValue(argv, ++index, arg);
@@ -2042,7 +2047,7 @@ async function main() {
   ) {
     for (const [speaker, characterName] of speakers) {
       const npcLine = voiceLines.find(line => line.speaker === speaker && line.npcSourceSpeaker);
-      const reference = npcLine ? (manifest.references[speaker] = await ensureNpcReference({ speaker: npcLine.npcSourceSpeaker, storyId }, { story, characterName })) : prepareReferenceAudio({
+      const reference = npcLine ? (manifest.references[speaker] = await ensureNpcReference({ speaker: npcLine.npcSourceSpeaker, storyId }, { story, characterName, analysisModel: args.npcAnalysisModel })) : prepareReferenceAudio({
         args,
         speaker,
         characterName,

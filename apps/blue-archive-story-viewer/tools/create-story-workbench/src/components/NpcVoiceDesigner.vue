@@ -1,6 +1,6 @@
 <template>
   <section v-if="voices.length || loading" class="npc-voice-designer">
-    <div class="section-title"><div><h3>NPC 音色设计</h3><small>Drama3 设计参考音；后续配音固定克隆此参考音，不再随机变声。</small></div><button class="ghost small" :disabled="Boolean(working)" @click="load">刷新</button></div>
+    <div class="section-title"><div><h3>NPC 音色设计</h3><small>音色分析沿用配音稿模型：{{ analysisModel || '配音稿默认模型' }}。Drama3 生成参考音。</small></div><button class="ghost small" :disabled="Boolean(working)" @click="load">刷新</button></div>
     <p class="muted">默认按原始角色名跨章节复用，包括学生 A、部員 A 等泛称。若不合适，可切换为本章节独立音色。修改共享方案会影响后续使用该音色的生成，已有配音不会自动重做。</p>
     <details v-if="voices[0]"><summary>统一日语参考稿（所有 NPC 相同，8–30 秒）</summary><p class="npc-script">{{ voices[0].referenceScript }}</p><small>局部情绪标签只用于生成；克隆时使用不带标签的准确转写。</small></details>
     <article v-for="voice in voices" :key="voice.stableKey" class="npc-voice-card">
@@ -17,7 +17,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-const props = defineProps<{ workspaceId: string; speakers: any[]; busy?: boolean }>();
+const props = defineProps<{ workspaceId: string; speakers: any[]; analysisModel?: string; busy?: boolean }>();
 const emit = defineEmits(['error']);
 const voices = ref<any[]>([]); const loading = ref(false); const working = ref('');
 async function api(key = '', body?: any) {
@@ -38,7 +38,7 @@ async function load() {
   finally { loading.value = false; }
 }
 async function perform(voice: any, action: string, extra: any = {}) {
-  const result = (await api(voice.stableKey, { action, ...(action === 'save' ? { description: voice.draft } : {}), ...extra })).voice;
+  const result = (await api(voice.stableKey, { action, ...(action === 'analyze' ? { model: props.analysisModel } : {}), ...(action === 'save' ? { description: voice.draft } : {}), ...extra })).voice;
   Object.assign(voice, result, { draft: result.description });
 }
 async function act(voice: any, action: string, extra: any = {}) {

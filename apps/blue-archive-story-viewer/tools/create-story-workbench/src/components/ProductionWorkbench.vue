@@ -248,7 +248,7 @@
               <p class="muted">点击左侧任意“▶ #行号”会在同一个播放器内定位，不会重新从剧情开头播放。</p>
             </aside>
           </div>
-          <NpcVoiceDesigner v-if="production.voice.speakers.scannedAt" :workspace-id="workspaceId" :speakers="production.voice.speakers.items" :busy="busy" @error="emit('error', $event)" />
+          <NpcVoiceDesigner v-if="production.voice.speakers.scannedAt" :workspace-id="workspaceId" :speakers="production.voice.speakers.items" :analysis-model="scriptModel" :busy="busy" @error="emit('error', $event)" />
           <div class="reference-summary">
             <div><b>参考音</b><small>{{ production.voice.references.ready ? '已有选择，可随时进入微调' : '等待一键自动准备' }}</small></div>
             <button class="primary" :disabled="!production.voice.speakers.ready || busy" @click="run('production-reference-prepare')">一键拉取并自动选择</button>
@@ -539,7 +539,7 @@ async function loadTtsLines() {
 }
 async function loadSpeakerContextStory() { if (speakerContextStory.value) return; speakerContextStory.value = (await api("/context-story")).story; }
 function syncDrafts() { if (!production.value) return; cnDraft.value = Object.fromEntries(production.value.story.map(row => [row.index, row.TextCn])); scriptDraft.value = Object.fromEntries(production.value.story.map(row => [row.index, row.TextJpVoice])); speakerDraft.value = Object.fromEntries(production.value.voice.speakers.items.map(item => [item.stableKey, { type: item.resolution?.type || (item.reason === "collective-speaker" ? "collective" : "character"), stableKey: item.resolution?.stableKey || "", characterName: item.resolution?.characterName || "", membersText: (item.resolution?.members || (item.inference?.confidence === "high" ? item.inference.members : []) || []).join(", ") }])); const first = humanSpeakers.value[0]; if (first && !activeSpeakerKey.value) { activeSpeakerKey.value = first.stableKey; activeSpeakerIndex.value = speakerIndices(first)[0] ?? null; speakerOccurrenceSelection.value[first.stableKey] = activeSpeakerIndex.value; } }
-function run(action, params = {}) { emit("run", action, params); }
+function run(action, params = {}) { emit("run", action, ['production-reference-prepare', 'production-tts'].includes(action) ? { npcAnalysisModel: scriptModel.value, ...params } : params); }
 function rescanSpeakers() { if (!window.confirm("重新扫描会更新成员建议并保留已保存的说话人判断；不会自动重跑参考音或 TTS。确认继续？")) return; run("production-speaker-scan"); }
 function persistModel(target, storageKey, defaultModel = "gemini-3.7-flash") { if (!target.value) target.value = defaultModel; localStorage.setItem(storageKey, target.value); return target.value; }
 async function mutate(suffix, method, body) { try { await api(suffix, { method, body: JSON.stringify(body) }); await load(); emit("changed"); } catch (cause) { emit("error", cause); } }

@@ -107,7 +107,11 @@ export function npcContext(story, speaker) {
     }));
 }
 
-export async function analyzeNpcVoice(options, { story, characterName = '', client, model = 'gemini-4-argon' } = {}) {
+export function npcAnalysisModel(selected, scriptModel, env = process.env) {
+  return String(selected || '').trim() || String(scriptModel || '').trim() || env.GEMINI_MODEL || 'gemini-3.7-flash';
+}
+
+export async function analyzeNpcVoice(options, { story, characterName = '', client, model = npcAnalysisModel() } = {}) {
   const identity = npcVoiceIdentity(options);
   const before = read(identity.profileFile, {});
   const peers = fs.existsSync(options.root || npcVoiceRoot())
@@ -160,7 +164,7 @@ export async function ensureNpcReference(options, dependencies = {}) {
   const release = await acquireLock(path.dirname(npcVoiceIdentity(options).profileFile), 'preparing.lock');
   try {
     let profile = getNpcVoice(options);
-    if (!profile.description) profile = await analyzeNpcVoice(options, dependencies);
+    if (!profile.description) profile = await analyzeNpcVoice(options, { ...dependencies, model: npcAnalysisModel(dependencies.analysisModel) });
     if (!profile.audioReady || profile.outdated) profile = await generateNpcReference(options, dependencies);
     return { speaker: `__npc_designed__:${profile.id}`, characterName: `${dependencies.characterName || options.speaker} [NPC-${profile.id}]`,
       npcVoiceId: profile.id, presetReference: false, audioPath: profile.audioPath, referenceText: npcReferenceText,

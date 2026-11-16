@@ -7,6 +7,7 @@ import { voiceScriptProfile, voiceScriptRulesVersion } from "../../create-story/
 import { inferCollectiveSpeakers } from "../../create-story/collective-speaker-inference.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { workspaceNpcAnalysisModel } from './lib/npc-voices.mjs';
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -838,6 +839,7 @@ function runProductionTts(workspace, stage, params = {}) {
     "--type", workspace.identity.type,
     "--story-id", workspace.identity.storyId,
     "--stage", stage,
+    "--npc-analysis-model", workspaceNpcAnalysisModel(workspace.id, params.npcAnalysisModel),
     "--manifest", paths.ttsManifest,
     "--collective-config", paths.ttsSpeakerConfig,
     "--reference-selection", paths.ttsReferenceSelections,
@@ -863,7 +865,7 @@ function runProductionTts(workspace, stage, params = {}) {
   return { paths, production };
 }
 
-export function productionReferencePrepare(workspace) {
+export function productionReferencePrepare(workspace, params = {}) {
   const before = prepareProductionVoiceInput(workspace, { requireScript: false }).production;
   const story = productionInputStory(workspace.id, { includeCn: true, includeScript: true });
   if (!productionVoiceIndices(story).some(index => !before.voice.script.effectiveSkippedIndices.includes(index))) {
@@ -874,7 +876,7 @@ export function productionReferencePrepare(workspace) {
     return { stage: "production-reference-prepare", downloaded: [], speakers: 0 };
   }
   const downloaded = ensureProductionCharacterResources(before);
-  const { paths } = runProductionTts(workspace, "prepare");
+  const { paths } = runProductionTts(workspace, "prepare", params);
   const manifest = readJson(paths.ttsManifest);
   const selections = Object.fromEntries(Object.entries(manifest.references ?? {})
     .filter(([, reference]) => !reference.presetReference)
@@ -1549,7 +1551,7 @@ async function main() {
     case "production-voice-script-generate":
       result = productionVoiceScriptGenerate(workspace, params, jobDirectory);
       break;
-    case "production-reference-prepare": result = productionReferencePrepare(workspace); break;
+    case "production-reference-prepare": result = productionReferencePrepare(workspace, params); break;
     case "production-tts": result = await productionTts(workspace, params, jobDirectory); break;
     case "production-tts-provider": result = productionTtsOne(workspace, params); break;
     case "production-base-assets": result = productionBaseAssets(workspace, params); break;

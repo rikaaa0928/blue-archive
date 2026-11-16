@@ -90,6 +90,7 @@ export function batchActionParams(action, params = {}) {
   return action === "production-prepare" ? { sourceMode: params.sourceMode || "auto" } :
     action === "production-cn-generate" ? params.llm ?? {} :
     action === "production-voice-script-generate" ? params.voiceDraft ?? {} :
+    action === "production-reference-prepare" ? { npcAnalysisModel: params.voiceDraft?.model } :
     action === "production-tts" ? params.tts ?? {} :
     action === "production-record" ? { subtitle: "cn", ...(params.recording ?? {}) } : {};
 }

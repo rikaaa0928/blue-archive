@@ -54,6 +54,7 @@ test('runner rereads source edits before each chapter and passes them to prepara
     assert.equal(claimed.items[0].sourceMode, 'jp');
     assert.equal(claimed.items[0].status, 'running');
     assert.deepEqual(batchActionParams('production-cn-generate', claimed.params), { model: 'existing-model' });
+    assert.deepEqual(batchActionParams('production-reference-prepare', { voiceDraft: { model: 'batch-voice-script-model' } }), { npcAnalysisModel: 'batch-voice-script-model' });
     assert.equal(readJson(file).params.sourceMode, 'global');
   } finally {
     for (const identity of identities) fs.rmSync(workspaceDirectory(identity), { recursive: true, force: true });

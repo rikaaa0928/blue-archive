@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { npcVoiceIdentity, getNpcVoice, saveNpcVoice, setNpcVoiceScope, generateNpcReference, ensureNpcReference, analyzeNpcVoice, npcReferenceScript, npcReferenceText } from './npc-voice-design.mjs';
+import { npcVoiceIdentity, getNpcVoice, saveNpcVoice, setNpcVoiceScope, generateNpcReference, ensureNpcReference, analyzeNpcVoice, npcReferenceScript, npcReferenceText, npcAnalysisModel } from './npc-voice-design.mjs';
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'npc-design-test-'));
@@ -73,14 +73,30 @@ test('invalid duration, corrupt audio and concurrent edits do not replace a work
 test('LLM receives contextual evidence and saves an editable brief using Responses', async t => {
   const { options } = fixture(t);
   const client = { responses: { create: async request => {
-    assert.equal(request.model, 'gemini-4-argon');
+    assert.equal(request.model, 'selected-script-model');
     assert.equal(request.store, false);
     assert.ok(request.input.includes('まだ潜って3分も経ってない'));
     return { output_text: JSON.stringify({ description: 'female, medium low pitch, dry and steady', analysis: '台词冷静；少女声线为推测。' }) };
   } } };
-  const result = await analyzeNpcVoice(options, { client, story: { content: [{ ScriptKr: '#na;부원 A 나레이션;test', TextJp: 'まだ潜って3分も経ってない。' }] } });
+  const result = await analyzeNpcVoice(options, { client, model: 'selected-script-model', story: { content: [{ ScriptKr: '#na;부원 A 나레이션;test', TextJp: 'まだ潜って3分も経ってない。' }] } });
   assert.match(result.analysis, /推测/u);
   assert.match(result.description, /dry/u);
+});
+
+test('NPC analysis follows the selected voice-script model without changing the Drama3 synthesis model', async t => {
+  assert.equal(npcAnalysisModel(' current-input ', 'saved-script-model', {}), 'current-input');
+  assert.equal(npcAnalysisModel('', 'saved-script-model', {}), 'saved-script-model');
+  assert.equal(npcAnalysisModel('', '', { GEMINI_MODEL: 'configured-script-model' }), 'configured-script-model');
+  assert.equal(npcAnalysisModel('', '', {}), 'gemini-3.7-flash');
+  const { options, bytes } = fixture(t);
+  const client = { responses: { create: async request => {
+    assert.equal(request.model, 'batch-script-model');
+    return { output_text: JSON.stringify({ description: 'clear female voice', analysis: 'test' }) };
+  } } };
+  await ensureNpcReference(options, { client, analysisModel: 'batch-script-model', story: { content: [] }, request: async request => {
+    assert.equal(request.model, process.env.GUFO_TTS_MODEL || 'fish-drama-3');
+    return bytes;
+  } });
 });
 
 test('parallel provider preparations generate one shared reference', async t => {

@@ -1,6 +1,13 @@
-import { getNpcVoice, saveNpcVoice, setNpcVoiceScope, analyzeNpcVoice, generateNpcReference } from '../../../create-story/npc-voice-design.mjs';
-import { getProduction, productionInputStory } from './production.mjs';
+import { getNpcVoice, saveNpcVoice, setNpcVoiceScope, analyzeNpcVoice, generateNpcReference, npcAnalysisModel } from '../../../create-story/npc-voice-design.mjs';
+import { getProduction, productionInputStory, getVoiceScriptRun } from './production.mjs';
 import { loadWorkspace } from './workspaces.mjs';
+
+export function workspaceNpcAnalysisModel(workspaceId, selected) {
+  const production = getProduction(workspaceId, { includeStory: false, includeHistory: false });
+  const runId = production.voice.script.lastRunId;
+  const scriptModel = runId ? getVoiceScriptRun(workspaceId, runId).model : '';
+  return npcAnalysisModel(selected, scriptModel);
+}
 
 export function npcVoiceOptions(workspaceId, stableKey) {
   const workspace = loadWorkspace(workspaceId);
@@ -27,6 +34,7 @@ export async function updateNpcVoice(workspaceId, stableKey, action, body = {}) 
   if (action === 'scope') result = setNpcVoiceScope(options, body.scope);
   else if (action === 'save') result = saveNpcVoice(options, { description: body.description });
   else if (action === 'analyze') result = await analyzeNpcVoice(options, {
+    model: workspaceNpcAnalysisModel(workspaceId, body.model),
     story: productionInputStory(workspaceId, { includeCn: true, includeScript: true }), characterName: item.characterName,
   });
   else if (action === 'generate') result = await generateNpcReference(options);
