@@ -60,6 +60,7 @@ let traditionalToSimplifiedCharacterNameMapPromise;
 let japaneseToSimplifiedCharacterNameMapPromise;
 
 const supplementalJpCharacterNameMap = new Map([
+  ["リン", "凛"],
   ["エリ", "绘里"],
   ["カノエ", "鹿江"],
   ["レナ", "蕾娜"],
@@ -408,6 +409,7 @@ export function buildPreferredCharacterNameMap(students, characters, rows = []) 
       const character = searchCharacter(characters, jp) ||
         (fallback ? searchCharacter(characters, fallback) : null);
       if (character?.name) mappings.set(jp, String(character.name).trim());
+      else if (fallback) mappings.set(jp, fallback);
     } catch {
       // Ambiguous GameKee identities cannot choose a canonical name safely.
     }

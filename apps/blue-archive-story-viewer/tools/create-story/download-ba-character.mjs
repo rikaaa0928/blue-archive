@@ -137,6 +137,8 @@ function characterAliases(character) {
 }
 
 const knownGameKeeNameOverrides = new Map([
+  ["リン", "凛"],
+  ["七神凛", "凛"],
   ["庚", "鹿江"],
   ["俪舒", "丽情"],
   ["美叶", "美代"],
@@ -162,11 +164,6 @@ export function searchCharacter(characters, keyword) {
   let aliasMatches = characters.filter(character =>
     characterAliases(character).map(normalizeText).includes(normalizedKeyword),
   );
-  if (aliasMatches.length === 0 && /^[\u30A0-\u30FFー]{2,}$/u.test(rawKeyword)) {
-    aliasMatches = characters.filter(character =>
-      characterAliases(character).some(alias => alias.endsWith(rawKeyword)),
-    );
-  }
   if (aliasMatches.length > 1) {
     const baseCharacters = aliasMatches.filter(
       character => !/\(.*\)|（.*）/u.test(character.name),

@@ -38,3 +38,17 @@ test("ambiguous GameKee aliases cannot replace an existing name", () => {
   const ambiguous = [{ name: "甲", name_alias: "テスト" }, { name: "乙", name_alias: "テスト" }];
   assert.equal(enrichAndMergeCharacterRows([], [row], [], ambiguous)[0].NameCN, "保留");
 });
+
+test('repairs stale Rin names without changing Karin, IDs, source names or manual priority', () => {
+  const rows = [
+    { CharacterName: 1, NameJP: 'リン', NameCN: '花凛', NameTW: '琳' },
+    { CharacterName: 2, NameJP: 'カリン', NameCN: '花凛' },
+  ];
+  const characters = [{ name: '花凛', name_alias: 'カリン,Karin' }, { name: '凛', name_alias: '学生,琳' }];
+  assert.deepEqual(enrichAndMergeCharacterRows([], rows, [], characters), [
+    { CharacterName: 1, NameJP: 'リン', NameCN: '凛', NameTW: '琳' },
+    { CharacterName: 2, NameJP: 'カリン', NameCN: '花凛' },
+  ]);
+  assert.equal(enrichAndMergeCharacterRows([], rows, [], [])[0].NameCN, '凛');
+  assert.equal(buildPreferredCharacterNameMap([{ name: { jp: 'リン', cn: '手动修订' } }], characters, rows).get('リン'), '手动修订');
+});

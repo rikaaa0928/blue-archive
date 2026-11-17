@@ -4,7 +4,21 @@ import test from "node:test";
 import {
   extractIllustratedBookVoiceLines,
   extractVoiceLines,
+  searchCharacter,
 } from "./download-ba-character.mjs";
+
+test('Rin resolves independently from Karin and partial suffixes cannot identify characters', () => {
+  const karin = { name: '花凛', name_alias: 'カリン,Karin,黑皮女仆' };
+  const rin = { name: '凛', name_alias: '学生,琳' };
+  const characters = [karin, rin, { name: '测试', name_alias: 'ミユキ' }];
+  assert.equal(searchCharacter(characters, 'リン'), rin);
+  assert.equal(searchCharacter(characters, '七神凛'), rin);
+  assert.equal(searchCharacter(characters, 'カリン'), karin);
+  assert.equal(searchCharacter([karin], 'リン'), null);
+  assert.equal(searchCharacter(characters, 'ユキ'), null);
+  assert.equal(searchCharacter(characters, 'Karin'), karin);
+  assert.equal(searchCharacter(characters, '黑皮女仆'), karin);
+});
 
 function editor(...paragraphs) {
   return {
