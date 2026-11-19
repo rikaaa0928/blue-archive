@@ -338,7 +338,10 @@ async function main() {
   const filterFile = path.join(directory, 'audio-filter.txt'); fs.writeFileSync(filterFile, filters.join(';\n'));
   let postStart = performance.now();
   console.log('Audio mixing started');
-  execFileSync('ffmpeg', ['-y', '-v', 'error', ...inputs, '-filter_complex_script', filterFile, '-map', '[mix]', '-c:a', 'pcm_s16le', wav], { stdio: 'inherit' });
+  // FFmpeg 9 removed the legacy option. Older versions may still need it.
+  const ffmpegHelp = execFileSync('ffmpeg', ['-hide_banner', '-h', 'full'], { encoding: 'utf8' });
+  const filterFileOption = /^-filter_complex_script\s/m.test(ffmpegHelp) ? '-filter_complex_script' : '-/filter_complex';
+  execFileSync('ffmpeg', ['-y', '-v', 'error', ...inputs, filterFileOption, filterFile, '-map', '[mix]', '-c:a', 'pcm_s16le', wav], { stdio: 'inherit' });
   timings.audioMixSeconds = (performance.now() - postStart) / 1000;
   console.log(`Audio mixing finished: ${timings.audioMixSeconds.toFixed(3)}s`);
   postStart = performance.now();
