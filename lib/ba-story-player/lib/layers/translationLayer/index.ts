@@ -233,11 +233,6 @@ const StoryRawUnitParserUnit: IStoryRawUnitParserUnit = {
       const characterInfo =
         playerStore.CharacterNameExcelTable.get(CharacterName);
       if (characterInfo) {
-        //添加人物spineUrl
-        const spineUrl = getResourcesUrl(
-          "characterSpine",
-          characterInfo.SpinePrefabName
-        );
         const avatarUrl = getResourcesUrl(
           "avatar",
           characterInfo?.SmallPortrait
@@ -252,6 +247,11 @@ const StoryRawUnitParserUnit: IStoryRawUnitParserUnit = {
             avatarUrl,
           };
         }
+        // Placeholder speakers can carry dialogue without a stage model.
+        // An empty prefab would otherwise resolve to the invalid _spr asset.
+        const prefab = characterInfo.SpinePrefabName?.trim();
+        if (!prefab) return unit;
+        const spineUrl = getResourcesUrl("characterSpine", prefab);
         setCharacterAtPosition(unit.characters, {
           CharacterName,
           position: Number(match[1]),
