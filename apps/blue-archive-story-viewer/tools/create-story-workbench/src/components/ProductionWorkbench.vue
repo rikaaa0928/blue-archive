@@ -145,6 +145,7 @@
           <label><input v-model="showAllSpeakers" type="checkbox" /> 显示已自动确认的角色</label>
           <button v-if="!production.voice.speakers.scannedAt" class="primary" :disabled="busy" @click="run('production-speaker-scan')">自动识别说话人</button>
           <button v-else class="ghost small" :disabled="busy" @click="rescanSpeakers">重新扫描说话人</button>
+          <button class="ghost small" :disabled="busy" @click="run('production-base-assets')">检查并同步底库资源 (R2)</button>
           <div v-if="production.voice.speakers.scannedAt" class="speaker-review-layout">
             <div class="speaker-exceptions">
               <details class="story-character-reference" open>
@@ -409,7 +410,6 @@
             <p v-if="encoderBackend === 'svt-av1'" class="muted">SVT-AV1 使用不同的画质策略，原始帧传输有额外开销；当前 Mac 短片实测较慢，长片建议先使用 Chrome AV1。仍输出 4K、最高60fps、8-bit AV1。</p>
             <p class="muted">确认静止时复用画面，存在动态资源或动画时逐帧生成。关闭静态帧合并可使用固定60fps。包含选择项、自动点击动画及弹出图片，素材超分后缓存。嵌入视频暂不支持，会在开始渲染前提示。</p>
             <div class="final-preview-actions">
-              <button class="ghost" :disabled="busy" @click="run('production-base-assets')">检查并同步底库资源 (R2)</button>
               <button class="primary" :disabled="!finalRecordingReady || busy" @click="run('production-record', { subtitle: 'cn', recordingMode: 'canvas', adaptiveFrames, encoderBackend, encoderQueue, force: production.recording.allCurrent ?? production.recording.current })">{{ (production.recording.allCurrent ?? production.recording.current) ? '重新生成' : '生成' }}所选配音视频（{{ production.voiceOutput.providers.length }} 份）</button>
               <button v-if="production.recording.current && !production.preview.complete" class="accept" :disabled="busy" @click="completePreview">确认视频预览通过</button>
               <span v-if="production.preview.complete" class="completed-copy">✓ 当前视频已人工确认</span>
