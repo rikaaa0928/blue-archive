@@ -647,5 +647,172 @@
         "previous": 10014080
       }
     ]
+  },
+  {
+    "event_id": 836,
+    "place": "trinity",
+    "title": {
+      "TextJp": "-ive aLIVE!",
+      "TextCn": "-ive aLIVE!",
+      "TextKr": "-ive aLIVE!",
+      "TextTh": "-ive aLIVE!",
+      "TextEn": "-ive aLIVE!",
+      "TextTw": "-ive aLIVE!"
+    },
+    "abstract": {
+      "TextJp": "「バンドしよっ！」\nスイーツの女王「フレデリカ・セムラ」を食べるため、学園祭に向けて放課後スイーツ部はバンドを結成する事に。果たして彼女たちは、バンドを成功させスイーツを手に入れる事は出来るのでしょうか！？",
+      "TextCn": "「来组乐团吧！」\n目标是美味到让人昏倒的甜点女王「Frederica Semla」！\n放学后甜点部究竟能否成功获得甜点呢？",
+      "TextKr": "'밴드를 하자!' 목표는 너무 맛있어서 죽어버릴지도 모른다는 디저트의 여왕, <프레데리카 셈라>! 과연 방과후 디저트부는 성공적으로 디저트를 확보할 수 있을까요?",
+      "TextTh": "มาทำวงดนตรีกันเถอะ! เป้าหมายของงานนี้ก็คือ <เฟรเดริก้า เซมล่า> ราชินีแห่งขนมหวานที่อร่อยจนกินแล้วได้สกิลลิ้นทองคำ! ชมรมของหวานหลังเลิกเรียนจะคว้าของหวานนี้มาได้สำเร็จหรือไม่?",
+      "TextEn": "Let's form a band! The goal is to secure Frederica Semla, the crown jewel of all desserts! Will the After-School Sweets Club succeed?",
+      "TextTw": "「來組樂團吧！」\n目標是美味到讓人昏倒的甜點女王「Frederica Semla」！\n放學後的甜點部究竟能否成功獲得甜點呢？"
+    },
+    "sections": [
+      {
+        "title": {
+          "TextJp": "ちょっと物足りなくない？",
+          "TextCn": "是不是少了点什么？",
+          "TextKr": "부족하지 않아?",
+          "TextTh": "ยังไม่ดีพอรึเปล่า?",
+          "TextEn": "Not Really Enough",
+          "TextTw": "是不是少了點什麼？"
+        },
+        "story_id": 10034005,
+        "abstract": {
+          "TextJp": "学園祭のテーマについて悩んでいたアイリ。彼女は、偶然ギター演奏を目にし、とあるアイデアをひらめくことに。",
+          "TextCn": "爱莉在烦恼学园祭的主题时，偶然在街上听到了吉他演奏，获得了灵感。",
+          "TextKr": "학원제의 테마에 대해 고민하던 아이리는 거리에서 우연히 기타 연주를 듣고 영감을 얻는다.",
+          "TextTh": "ระหว่างที่กำลังกลุ้มใจกับธีมของงานเทศกาลโรงเรียน ไอริก็บังเอิญได้เห็น\nการเล่นกีตาร์บนถนนจนเกิดแรงบันดาลใจ",
+          "TextEn": "As Airi struggles to come up with a theme for the Academy Festival, she finds inspiration from hearing a guitar performance on the street.",
+          "TextTw": "愛莉在煩惱學園祭的主題時，偶然在街上聽到了吉他演奏，獲得了靈感。"
+        },
+        "next": 10034010
+      },
+      {
+        "title": {
+          "TextJp": "バンドしよっ！！",
+          "TextCn": "来组乐团吧！！",
+          "TextKr": "밴드를 하자!!",
+          "TextTh": "มาทำวงดนตรีกันเถอะ!!",
+          "TextEn": "Let's Form A Band!!",
+          "TextTw": "來組樂團吧！！"
+        },
+        "story_id": 10034010,
+        "abstract": {
+          "TextJp": "アイリは放課後スイーツ部の部室に駆けつけ、バンドをしようと提案する。ヨシミ、ナツ、カズサは困惑するが、学園祭のオープニングセレモニーライブの報酬がスイーツの女王「フレデリカ・セムラ」であることを聞き、放課後スイーツ部は急遽バンドを結成するのであった。",
+          "TextCn": "喜美、夏和和纱对爱莉突然提议要组乐团感到不安，但是一听到参加学园祭开幕庆祝表演的奖励是甜点女王「Frederica Semla」，便接受了提议。",
+          "TextKr": "요시미, 나츠, 카즈사는 밴드를 하자는 아이리의 갑작스러운 제안을 꺼려하지만, 학원제 오프닝 축하 공연의 참가 보상으로 디저트의 여왕, <프레데리카 셈라>를 얻을 수 있다는 말을 듣고 제안을 받아들인다.",
+          "TextTh": "โยชิมิ นัตสึ และคาซึสะพยายามจะหลีกเลี่ยงข้อเสนอในการตั้งวงดนตรี\nอย่างกะทันหันของไอริ แต่เมื่อรู้ว่ารางวัลเข้าร่วมในการแสดงเปิดงาน\nเทศกาลโรงเรียนคือ <เฟรเดริก้า เซมล่า> ที่เป็นราชินีแห่งขนมหวาน ทุกคนก็เลยยอมรับข้อเสนอนี้",
+          "TextEn": "Yoshimi, Natsu, and Kazusa are hesitant to accept Airi's sudden band proposal, but agree when they learn that participating in the Academy Festival's Opening Celebration Concert will reward them with Frederica Semla, the Dessert Queen.",
+          "TextTw": "喜美、夏和千紗對愛莉突然提議要組樂團感到不安，但是一聽到參加學園祭開幕慶祝表演的獎勵是甜點女王「Frederica Semla」，便接受了提議。"
+        },
+        "previous": 10034005,
+        "next": 10034020
+      },
+      {
+        "title": {
+          "TextJp": "一番大事なこと",
+          "TextCn": "乐团中最重要的是？",
+          "TextKr": "밴드에서 제일 중요한 것?",
+          "TextTh": "สิ่งสำคัญที่สุดของวงดนตรี",
+          "TextEn": "What A Band Needs Most",
+          "TextTw": "樂團中最重要的是？"
+        },
+        "story_id": 10034020,
+        "abstract": {
+          "TextJp": "バンドで一番重要なことは？という質問に対し、放課後スイーツ部はそれぞれの意見を口にする。それは各自が担当する役割を示していた。なりゆきで担当楽器などが決まっていく中、一人だけ冴えない顔をしているアイリ。夜、アイリは先生のところを訪ね、曲選びについて悩みを打ち明かす。",
+          "TextCn": "爱莉、喜美、夏和和纱将在乐团中各自担任重要的角色，包含作曲、服装设计、摇滚及主唱。在充满热情的成员之间，失去笑容的爱莉在那天晚上向老师吐露自己对于作曲的烦恼，并寻求建议。",
+          "TextKr": "아이리, 요시미, 나츠, 카즈사는 밴드에서 각자 중요하다고 여기는 역할인 작곡, 의상 디자인, 록, 보컬을 각각 맡게 된다. 열정에 불타는 멤버들 사이에서 웃음을 잃은 아이리는, 그날 밤 선생님께 자신의 작곡에 대한 고민을 털어놓으며 조언을 구한다.",
+          "TextTh": "ไอริ โยชิมิ นัตสึ และคาซึสะแบ่งกันรับหน้าที่ที่แต่ละคนคิดว่าสำคัญใน\nวงดนตรี นั่นคือ แต่งเพลง ออกแบบเครื่องแต่งกาย ร็อก และร้องนำ สมาชิกในวงต่างก็กระตือรือร้น แต่ไอริที่ยิ้มไม่ออกก็มาระบายความกังวล\nเกี่ยวกับหน้าที่การแต่งเพลงและขอคำปรึกษาจากคุณครูในคืนนั้น",
+          "TextEn": "Airi, Yoshimi, Natsu, and Kazusa take on important roles in the band: songwriting, costume design, rock, and vocals. Feeling disheartened among such passionate bandmates, Airi seeks advice from Sensei that night, sharing her concerns about her songwriting.",
+          "TextTw": "愛莉、喜美、夏和千紗將在樂團中各自擔任重要的角色，包含作曲、服裝設計、搖滾及主唱。在充滿熱情的成員之間，失去笑容的愛莉在那天晚上向老師吐露自己對於作曲的煩惱，並尋求建議。"
+        },
+        "previous": 10034010,
+        "next": 10034030
+      },
+      {
+        "title": {
+          "TextJp": "ワイルドハントの貴人",
+          "TextCn": "狂猎的贵人",
+          "TextKr": "와일드헌트의 귀인",
+          "TextTh": "ผู้ให้ความช่วยเหลือจากไวลด์ฮันต์",
+          "TextEn": "The Honored Guest from Wildhunt",
+          "TextTw": "狂獵的貴人"
+        },
+        "story_id": 10034030,
+        "abstract": {
+          "TextJp": "先生はアイリの悩みを解決すべく、この前アイリが目撃したというワイルドハント芸術学院の生徒を探そうとする。深夜になっても目星はつかず、諦めかけたその時、探していた人物が姿を現す。",
+          "TextCn": "为了解决作曲的烦恼，老师和爱莉整晚穿街走巷，寻找爱莉之前在街上目击的狂猎学生。直到黎明时分都没找到任何线索，正当他们感到疲惫时，他们寻找的狂猎学生突然出现在面前。",
+          "TextKr": "선생님과 아이리는 아이리의 작곡 고민을 해결하기 위해, 아이리가 이전에 거리에서 목격한 와일드헌트 학생을 찾아 밤새도록 골목골목을 헤맨다. 새벽녘까지 아무런 단서도 찾지 못하고 지쳐갈 때쯤, 그들이 찾던 와일드헌트 학생이 갑자기 그들 앞에 나타난다.",
+          "TextTh": "เพื่อคลายความกังวลเรื่องการแต่งเพลงของไอริ คุณครูกับไอริออกมาเดิน\nเตร็ดเตร่ในซอยทั้งคืนเพื่อตามหานักเรียนจากไวลด์ฮันต์ที่เคยเล่นดนตรี\nอยู่ริมถนน เกือบรุ่งสางแล้วแต่ทั้งสองก็ไม่พบเบาะแสอะไรเลย ระหว่างที่\nกำลังจะหมดแรงอยู่นั้น นักเรียนจากไวลด์ฮันต์ที่กำลังตามหาตัวอยู่ก็มา\nปรากฏตรงหน้า",
+          "TextEn": "In an effort to resolve Airi's songwriting concerns, she and Sensei spend the night searching the alleyways for the Wildhunt student Airi had spotted earlier. Without any leads, they search until dawn. Just as they're about to give up, the Wildhunt student suddenly appears before them.",
+          "TextTw": "為了解決作曲的煩惱，老師和愛莉整晚穿街走巷，尋找愛莉之前在街上目擊的狂獵學生。直到黎明時分都沒找到任何線索，正當他們感到疲憊時，他們尋找的狂獵學生突然出現在面前。"
+        },
+        "previous": 10034020,
+        "next": 10034040
+      },
+      {
+        "title": {
+          "TextJp": "今までとは違う私",
+          "TextCn": "不同以往的我",
+          "TextKr": "이전과는 다른 나",
+          "TextTh": "ฉันคนใหม่",
+          "TextEn": "A New And Different Me",
+          "TextTw": "不同以往的我"
+        },
+        "story_id": 10034040,
+        "abstract": {
+          "TextJp": "夕方、一人だけ練習室に残っているアイリ。心配する先生に、アイリは前とは違う自分に変わってみせると言う。翌日、先生はヨシミから、アイリが急に姿を消したという連絡を受ける。",
+          "TextCn": "深夜，老师发现爱莉独自在练习室埋头练习。爱莉笑着对老师说，要展现出不同以往的崭新自我。但是隔天，老师通过喜美得知爱莉突然消失无踪的消息。",
+          "TextKr": "늦은 저녁, 연습실에서 홀로 연습에 몰두하는 아이리를 발견한 선생님에게, 아이리는 미소를 지으며 이전과는 전혀 다른, 새로운 자신을 선보이겠다고 선생님에게 말한다. 그러나 다음 날, 선생님은 요시미를 통해 아이리가 갑자기 사라졌다는 소식을 접하게 된다.",
+          "TextTh": "ไอริทุ่มเทให้กับการฝึกซ้อมจนถึงมืดค่ำ เมื่อคุณครูมาเห็นว่าเธอยังฝึกซ้อม\nอยู่คนเดียวในห้องซ้อม เธอก็ยิ้มให้คุณครูแล้วบอกว่าจะทำให้เห็นไอริ\nคนใหม่ที่ต่างไปจากเดิมอย่างสิ้นเชิง แต่วันถัดมาคุณครูก็ได้ข่าวจากโยชิมิ\nว่าจู่ๆ ไอริก็หายตัวไป",
+          "TextEn": "Late in the evening, Sensei finds Airi practicing alone in the studio. Airi smiles and tells Sensei she plans to reveal a completely new version of herself. However, the next day, Yoshimi tells Sensei that Airi has suddenly gone missing.",
+          "TextTw": "深夜，老師發現愛莉獨自在練習室埋頭練習。愛莉笑著對老師說，要展現出不同以往的嶄新自我。但是隔天，老師透過喜美得知愛莉突然消失無蹤的消息。"
+        },
+        "previous": 10034030,
+        "next": 10034050
+      },
+      {
+        "title": {
+          "TextJp": "誰が為に",
+          "TextCn": "为了爱莉",
+          "TextKr": "아이리를 위해",
+          "TextTh": "เพื่อไอริ",
+          "TextEn": "For Airi",
+          "TextTw": "為了愛莉"
+        },
+        "story_id": 10034050,
+        "abstract": {
+          "TextJp": "先生がアイリを探すため外出している中、ヨシミとナツ、カズサはアイリについて話し合う。そして、3人が導き出した結論は、アイリのために「フレデリカ・セムラ」を奪うこと。覚悟を決めた3人は、セムラが保管されている場所に赴くのであった。",
+          "TextCn": "在老师外出寻找爱莉时，喜美、夏和和纱左思右想，觉得爱莉可能是因为对未能参加学园祭开幕庆祝表演而失去品尝「Frederica Semla」的机会感到失望，才会消失不见。为了寻找爱莉，他们下定决心踏上禁忌之路。",
+          "TextKr": "선생님이 아이리를 찾기 위해 밖으로 나간 동안, 요시미, 나츠, 카즈사는 고심 끝에 아이리가 학원제 오프닝 축하 공연에 참여하지 못해 <프레데리카 셈라>를 맛볼 기회를 잃을까 봐 실망하여 사라졌을지도 모른다는 생각에 이른다. 아이리를 찾기 위한 결의를 다진 그들은 금기시되는 길로의 첫걸음을 내딛는다.",
+          "TextTh": "ในขณะที่คุณครูออกไปข้างนอกเพื่อตามหาไอริ โยชิมิ นัตสึ และคาซึสะก็\nคิดว่าที่ไอริหายตัวไปอาจเป็นเพราะกลัวว่าจะเสียโอกาสในการลิ้มรสขนม <เฟรเดริก้า เซมล่า> เพราะเข้าร่วมการแสดงเปิดงานเทศกาลโรงเรียนไม่ได้ ทุกคนตัดสินใจแน่วแน่ว่าต้องหาไอริให้เจอ และเริ่มทำในสิ่งที่ไม่ควร",
+          "TextEn": "Sensei goes out searching for Airi. Yoshimi, Natsu, and Kazusa speculate that she might have left after missing the chance to join the Academy Festival's opening performance, thereby missing the chance to taste Frederica Semla. Determined to find her, they take their first steps down the forbidden path.",
+          "TextTw": "在老師外出尋找愛莉時，喜美、夏和千紗左思右想，覺得愛莉可能是因為對未能參加學園祭開幕慶祝表演而失去品嚐「Frederica Semla」的機會感到失望，才會消失不見。為了尋找愛莉，他們下定決心踏上禁忌之路。"
+        },
+        "previous": 10034040,
+        "next": 10034060
+      },
+      {
+        "title": {
+          "TextJp": "資格",
+          "TextCn": "合适的人选",
+          "TextKr": "자리에 어울리는 사람",
+          "TextTh": "คนที่มีคุณสมบัติ",
+          "TextEn": "One Befitting the Position",
+          "TextTw": "合適的人選"
+        },
+        "story_id": 10034060,
+        "abstract": {
+          "TextJp": "アイリは自分を捜しに来てくれた先生に、今までの葛藤を打ち明ける。アイリが姿を晦ましたのはセムラのせいではなく、あの場に自分がいるべき人間ではないと言い、涙を流すアイリ。彼女を慰めようとする先生だが、そこへティーパーティーから連絡が入る。生徒3人が留置場に拘束されているというのだ……。",
+          "TextCn": "老师找到了爱莉，并得知爱莉感到挫折的真正原因并不是因为「Frederica Semla」，而是认为自己太平凡，和大家格格不入。正当老师准备安慰爱莉并提供意见时，从茶会那里传来了消息，说有三名学生被关在拘留所里。",
+          "TextKr": "선생님은 아이리를 찾아내고, 아이리가 느끼는 좌절감의 진짜 이유가 <프레데리카 셈라> 때문이 아니라, 자신이 평범하고 자리에 어울리지 않는다고 생각해서라는 것을 알게 된다. 선생님이 아이리에게 위로와 조언을 건네려는 순간, 티파티로부터 학생 세 명이 유치장에 갇혀있다는 소식을 듣게 된다.",
+          "TextTh": "ในที่สุดคุณครูก็เจอตัวไอริ แต่เหตุผลที่แท้จริงที่ไอริรู้สึกผิดหวังนั้นไม่ใช่ <เฟรเดริก้า เซมล่า> แต่เป็นเพราะเธอคิดว่าตัวเองเป็นคนแสนธรรมดา และไม่เหมาะกับการอยู่ในจุดนั้น ในขณะที่คุณครูจะปลอบใจและให้คำแนะนำ\nไอริ ก็ได้ข่าวจากสภาน้ำชาว่ามีนักเรียน 3 คนถูกขังอยู่ในห้องคุมขัง",
+          "TextEn": "Sensei finds Airi. It turns out her disappearance has nothing to do with Frederica Semla. Rather, she worries that she's too ordinary and doesn't belong. Just as Sensei is about to offer comfort and advice, they receive word from the Tea Party that three of their students have been detained.",
+          "TextTw": "老師找到了愛莉，並得知愛莉感到挫折的真正原因並不是因為「Frederica Semla」，而是認為自己太平凡，和大家格格不入。正當老師準備安慰愛莉並提供意見時，從茶會那裡傳來了消息，說有三名學生被關在拘留所裡。"
+        },
+        "previous": 10034050
+      }
+    ]
   }
 ]

@@ -1351,5 +1351,103 @@
         "previous": 33240
       }
     ]
+  },
+  {
+    "_seriesKey": "200:0",
+    "released": true,
+    "title": {
+      "TextJp": "第2部 プロローグ",
+      "TextCn": "第2部 序章",
+      "TextEn": "Part 2 Prologue"
+    },
+    "sections": [
+      {
+        "title": {
+          "TextJp": "誕生",
+          "TextCn": "诞生",
+          "TextTw": "誕生",
+          "TextKr": "탄생",
+          "TextEn": "Birth",
+          "TextTh": "ถือกำเนิด"
+        },
+        "story_id": 200001,
+        "abstract": {
+          "TextJp": ""
+        },
+        "next": 200002
+      },
+      {
+        "title": {
+          "TextJp": "連邦生徒会長からの手紙",
+          "TextCn": "联邦学生会长的信",
+          "TextTw": "聯邦學生會長的信",
+          "TextKr": "총학생회장의 편지",
+          "TextEn": "General Student Council President's Letter",
+          "TextTh": "จดหมายของประธานองค์การนักเรียน"
+        },
+        "story_id": 200002,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 200001,
+        "next": 200003
+      },
+      {
+        "title": {
+          "TextJp": "奇妙な夢",
+          "TextCn": "奇妙的梦",
+          "TextTw": "奇妙的夢",
+          "TextKr": "기묘한 꿈",
+          "TextEn": "A Weird Dream",
+          "TextTh": "ฝันประหลาด"
+        },
+        "story_id": 200003,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 200002,
+        "next": 200004
+      },
+      {
+        "title": {
+          "TextJp": "輝くトラペゾヘドロン",
+          "TextCn": "闪耀的不等边多面体",
+          "TextTw": "閃耀的不等邊多面體",
+          "TextKr": "빛나는 부등변다면체",
+          "TextEn": "The Shining Trapezohedron",
+          "TextTh": "ผลึกทรงหลายเหลี่ยมที่เป็นประกาย"
+        },
+        "story_id": 200004,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 200003
+      }
+    ]
+  },
+  {
+    "_seriesKey": "201:1",
+    "released": true,
+    "title": {
+      "TextJp": "第2部 Vol.0 第1章",
+      "TextCn": "第2部 Vol.0 第1章",
+      "TextEn": "Part 2 Vol.0 Chapter 1"
+    },
+    "sections": [
+      {
+        "title": {
+          "TextJp": "首席行政官の休日（１）",
+          "TextCn": "首席行政官的假日",
+          "TextTw": "首席行政官的假日",
+          "TextKr": "수석행정관의 휴일",
+          "TextEn": "The Chief Officer's Day Off",
+          "TextTh": "วันหยุดของหัวหน้าฝ่ายบริหาร"
+        },
+        "story_id": 201010,
+        "abstract": {
+          "TextJp": ""
+        }
+      }
+    ]
   }
 ]
