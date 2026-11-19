@@ -339,7 +339,7 @@ async function main() {
   let postStart = performance.now();
   console.log('Audio mixing started');
   // FFmpeg 9 removed the legacy option. Older versions may still need it.
-  const ffmpegHelp = execFileSync('ffmpeg', ['-hide_banner', '-h', 'full'], { encoding: 'utf8' });
+  const ffmpegHelp = execFileSync('ffmpeg', ['-hide_banner', '-h', 'full'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const filterFileOption = /^-filter_complex_script\s/m.test(ffmpegHelp) ? '-filter_complex_script' : '-/filter_complex';
   execFileSync('ffmpeg', ['-y', '-v', 'error', ...inputs, filterFileOption, filterFile, '-map', '[mix]', '-c:a', 'pcm_s16le', wav], { stdio: 'inherit' });
   timings.audioMixSeconds = (performance.now() - postStart) / 1000;
