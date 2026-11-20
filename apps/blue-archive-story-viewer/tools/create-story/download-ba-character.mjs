@@ -25,6 +25,7 @@ function printUsage() {
 Options:
   --output, -o <dir>  output directory, default: .local-files/ba-characters
   --list, -l          list available characters
+  --output-name <name>  name of the character folder under the output directory
   --references-only   download only images needed by cover generation
   --help, -h          show this help
 
@@ -38,6 +39,7 @@ function parseArgs(argv) {
   const args = {
     name: "",
     output: path.join(appRoot, ".local-files", "ba-characters"),
+    outputName: "",
     list: false,
     help: false,
     referencesOnly: false,
@@ -50,6 +52,9 @@ function parseArgs(argv) {
       case "--output":
       case "-o":
         args.output = readOptionValue(argv, ++index, arg);
+        break;
+      case "--output-name":
+        args.outputName = readOptionValue(argv, ++index, arg);
         break;
       case "--list":
       case "-l":
@@ -660,7 +665,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  await downloadCharacter(args.name, args.output, { referencesOnly: args.referencesOnly });
+  await downloadCharacter(args.name, args.output, { referencesOnly: args.referencesOnly, outputName: args.outputName });
 }
 
 const isDirectRun = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;

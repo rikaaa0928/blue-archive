@@ -813,7 +813,7 @@ function ensureProductionCharacterResources(production) {
     if (!characterName) throw new Error(`Cannot resolve a Chinese character name for ${stableKey}`);
     const voiceDirectory = path.join(characterRoot, characterName, "语音");
     if (!countLocalVoiceReferences(voiceDirectory)) {
-      downloadCharacter({ characterName });
+      downloadCharacter({ characterName, useRequestedDirectory: true });
       downloaded.push(characterName);
     }
   }
@@ -1226,7 +1226,9 @@ function downloadCharacter(params) {
   if (!characterName || characterName.length > 80 || /[\\/]/u.test(characterName)) {
     throw new Error("A valid characterName is required");
   }
-  run(process.execPath, [cli("download-ba-character.mjs"), characterName]);
+  const args = [cli("download-ba-character.mjs"), characterName];
+  if (params.useRequestedDirectory) args.push("--output-name", characterName);
+  run(process.execPath, args);
   return { stage: "download-character", characterName };
 }
 
