@@ -7,6 +7,7 @@
       <div class="section-title"><div><b>{{ voice.characterName }}</b><small>{{ voice.sourceSpeaker }}</small></div><select :value="voice.scope" :disabled="Boolean(working) || busy" aria-label="NPC 音色复用范围" @change="act(voice, 'scope', { scope: ($event.target as HTMLSelectElement).value })"><option value="shared">同名角色共享</option><option value="story">本章节独立生成</option></select></div>
       <p v-if="voice.analysis" class="muted">{{ voice.analysis }}</p>
       <label>音色方案<textarea v-model="voice.draft" rows="3" maxlength="1500" :disabled="Boolean(working) || busy" placeholder="可用英文描述性别、年龄感、音高、音质、咬字和语速；也可先让 LLM 分析。" /></label>
+      <label>音色调整建议（可选）<textarea v-model.trim="voice.guidance" rows="2" maxlength="1500" :disabled="Boolean(working) || busy" placeholder="例如：音高稍低、语速放慢，保留清晰的咬字。" /></label>
       <div class="npc-actions"><button class="ghost small" :disabled="Boolean(working) || busy" @click="act(voice, 'analyze')">{{ working === `${voice.stableKey}:analyze` ? '正在分析…' : voice.description ? '重新分析方案' : 'LLM 分析音色' }}</button><button class="ghost small" :disabled="Boolean(working) || busy || !voice.draft.trim()" @click="act(voice, 'save')">保存方案</button><button class="primary small" :disabled="Boolean(working) || busy" @click="generate(voice)">{{ working === `${voice.stableKey}:generate` ? '正在生成参考音…' : voice.audioReady ? '重新生成参考音' : '生成参考音' }}</button></div>
       <small v-if="voice.draft !== voice.description">方案有未保存修改。</small>
       <small v-else-if="voice.outdated">方案已更新，下面仍是上一版参考音；重新生成后应用新音色。</small>
@@ -32,13 +33,18 @@ async function load() {
   loading.value = true;
   try {
     const payload = await api();
-    if (props.workspaceId === workspaceId) voices.value = payload.voices.map(voice => ({ ...voice, draft: voice.description }));
+    if (props.workspaceId === workspaceId) voices.value = payload.voices.map(voice => ({ ...voice, draft: voice.description, guidance: '' }));
   }
   catch (cause) { emit('error', cause); }
   finally { loading.value = false; }
 }
 async function perform(voice: any, action: string, extra: any = {}) {
-  const result = (await api(voice.stableKey, { action, ...(action === 'analyze' ? { model: props.analysisModel } : {}), ...(action === 'save' ? { description: voice.draft } : {}), ...extra })).voice;
+  const result = (await api(voice.stableKey, {
+    action,
+    ...(action === 'analyze' ? { model: props.analysisModel, guidance: voice.guidance } : {}),
+    ...(action === 'save' ? { description: voice.draft } : {}),
+    ...extra,
+  })).voice;
   Object.assign(voice, result, { draft: result.description });
 }
 async function act(voice: any, action: string, extra: any = {}) {

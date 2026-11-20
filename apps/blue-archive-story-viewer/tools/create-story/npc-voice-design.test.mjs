@@ -83,6 +83,18 @@ test('LLM receives contextual evidence and saves an editable brief using Respons
   assert.match(result.description, /dry/u);
 });
 
+test('guided reanalysis revises the existing voice description', async t => {
+  const { options } = fixture(t);
+  saveNpcVoice(options, { description: 'bright voice with clear articulation' });
+  const client = { responses: { create: async request => {
+    assert.ok(request.input.includes('现有方案："bright voice with clear articulation"'));
+    assert.ok(request.input.includes('用户调整建议："音高降低一点"'));
+    return { output_text: JSON.stringify({ description: 'lower pitch with clear articulation', analysis: '降低音高，保留清晰咬字。' }) };
+  } } };
+  const profile = await analyzeNpcVoice(options, { client, story: { content: [] }, guidance: ' 音高降低一点 ' });
+  assert.equal(profile.description, 'lower pitch with clear articulation');
+});
+
 test('NPC analysis follows the selected voice-script model without changing the Drama3 synthesis model', async t => {
   assert.equal(npcAnalysisModel(' current-input ', 'saved-script-model', {}), 'current-input');
   assert.equal(npcAnalysisModel('', 'saved-script-model', {}), 'saved-script-model');

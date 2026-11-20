@@ -35,6 +35,7 @@ export async function updateNpcVoice(workspaceId, stableKey, action, body = {}) 
   else if (action === 'save') result = saveNpcVoice(options, { description: body.description });
   else if (action === 'analyze') result = await analyzeNpcVoice(options, {
     model: workspaceNpcAnalysisModel(workspaceId, body.model),
+    guidance: body.guidance,
     story: productionInputStory(workspaceId, { includeCn: true, includeScript: true }), characterName: item.characterName,
   });
   else if (action === 'generate') result = await generateNpcReference(options);
