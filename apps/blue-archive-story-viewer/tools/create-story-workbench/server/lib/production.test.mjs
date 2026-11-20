@@ -531,6 +531,26 @@ test('silent character resolution skips only its dialogue, preserves tracks and 
   } finally {fs.rmSync(root,{recursive:true,force:true});}
 });
 
+test('an unknown line mapped to a named NPC uses the same NPC identity', () => {
+  const identity = { type: 'other', storyId: '999999999925' };
+  const workspace = ensureWorkspace(identity);
+  try {
+    initializeProduction(workspace.id, { GroupId: Number(identity.storyId), content: [
+      { ScriptKr: '#na;???;test', TextJp: 'こんにちは。', TextJpVoice: 'こんにちは。' },
+      { ScriptKr: '#na;마이;test', TextJp: 'はい。', TextJpVoice: 'はい。' },
+    ] }, { source: 'test' }, { approveVoiceScriptBaseline: true });
+    recordSpeakerScan(workspace.id, [
+      { stableKey: 'line:0', storyIndex: 0, sourceSpeaker: '???', reason: 'unknown-speaker',
+        resolution: { type: 'character', stableKey: '마이', characterName: '舞' } },
+      { stableKey: '마이', sourceSpeaker: '마이', resolution: { type: 'npc' } },
+    ]);
+    const { config } = prepareProductionVoiceInput(workspace);
+    assert.equal(config.lines[0].resolution, 'anonymous');
+    assert.equal(config.lines[0].resolvedSpeaker, '마이');
+    assert.equal(config.lines[1].resolution, 'anonymous');
+  } finally { fs.rmSync(workspaceDirectory(identity), { recursive: true, force: true }); }
+});
+
 test('line-scoped silence does not mute other question-mark speakers', () => {
   const story={content:[{ScriptKr:'#na;???;one'},{ScriptKr:'#na;???;two'}]};
   assert.deepEqual(silentSpeakerIndices(story,[{storyIndex:0,sourceSpeaker:'???',resolution:{type:'silent'}}]),[0]);

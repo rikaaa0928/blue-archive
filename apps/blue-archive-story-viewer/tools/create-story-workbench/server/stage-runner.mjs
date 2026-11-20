@@ -504,6 +504,18 @@ async function voiceRegenerate(workspace, params, jobDirectory) {
   };
 }
 
+export function countLocalVoiceReferences(voiceDirectory) {
+  return fs.existsSync(voiceDirectory)
+    ? fs.readdirSync(voiceDirectory, { withFileTypes: true }).filter(entry => {
+      const extension = path.extname(entry.name);
+      if (!entry.isFile() || !/\.(flac|m4a|mp3|ogg|opus|wav)$/iu.test(extension)) return false;
+      if (fs.statSync(path.join(voiceDirectory, entry.name)).size === 0) return false;
+      const transcript = path.join(voiceDirectory, path.basename(entry.name, extension) + ".txt");
+      return fs.existsSync(transcript) && Boolean(fs.readFileSync(transcript, "utf8").trim());
+    }).length
+    : 0;
+}
+
 export async function scanVoiceAvailability(story, { skipVoiced = false } = {}) {
   const stableKeys = [...new Set(story.content
     .filter(unit => !skipVoiced || !String(unit.VoiceJp ?? "").trim())
@@ -538,14 +550,7 @@ export async function scanVoiceAvailability(story, { skipVoiced = false } = {}) 
       continue;
     }
     const voiceDirectory = path.join(localFilesRoot, "ba-characters", characterName, "语音");
-    const localCount = fs.existsSync(voiceDirectory)
-      ? fs.readdirSync(voiceDirectory, { withFileTypes: true }).filter(entry => {
-        const extension = path.extname(entry.name);
-        if (!entry.isFile() || !/\.(flac|m4a|mp3|ogg|opus|wav)$/iu.test(extension)) return false;
-        const transcript = path.join(voiceDirectory, path.basename(entry.name, extension) + ".txt");
-        return fs.existsSync(transcript) && Boolean(fs.readFileSync(transcript, "utf8").trim());
-      }).length
-      : 0;
+    const localCount = countLocalVoiceReferences(voiceDirectory);
     if (localCount > 0) {
       items.push({
         stableKey, characterName, available: true, reason: "local-reference",
@@ -707,6 +712,12 @@ function replaceScriptSpeaker(unit, sourceSpeaker, nextSpeaker) {
   );
 }
 
+function namedNpcSpeakers(items) {
+  return new Set(items
+    .filter(item => item.resolution?.type === "npc" && !Number.isSafeInteger(item.storyIndex))
+    .map(item => item.stableKey));
+}
+
 export function prepareProductionVoiceInput(workspace, { requireScript = true } = {}) {
   const production = getProduction(workspace.id, { includeStory: false, includeHistory: false });
   if (!production.voice.speakers.ready) throw new Error("Resolve all speaker exceptions first");
@@ -726,6 +737,7 @@ export function prepareProductionVoiceInput(workspace, { requireScript = true } 
     story.content[index].VoiceJp = "";
   }
   const speakerReviews = [];
+  const npcSpeakers = namedNpcSpeakers(items);
   for (const item of items) {
     const resolution = item.resolution;
     if (!resolution) continue;
@@ -755,17 +767,18 @@ export function prepareProductionVoiceInput(workspace, { requireScript = true } 
         : parseScenarioScriptSpeakers(unit).dialogueSpeaker === item.sourceSpeaker;
       return applies ? [index] : [];
     });
-    const needsReviewedLine = resolution.type === "npc" || item.reason === "unknown-speaker";
+    const useNpcVoice = resolution.type === "npc" || npcSpeakers.has(nextSpeaker);
+    const needsReviewedLine = useNpcVoice || item.reason === "unknown-speaker";
     if (needsReviewedLine) {
       for (const storyIndex of applicableIndices) {
         if (!effectiveTtsText(story.content[storyIndex] ?? {})) continue;
         speakerReviews.push({
           storyIndex,
           kind: "unknown-speaker",
-          resolution: resolution.type === "npc" ? "anonymous" : "character",
+          resolution: useNpcVoice ? "anonymous" : "character",
           resolvedSpeaker: nextSpeaker,
-          evidence: resolution.type === "npc"
-            ? "人工确认使用预制 NPC 音色"
+          evidence: useNpcVoice
+            ? "使用已确认角色的 NPC 音色"
             : `人工确认未知说话人为 ${resolution.characterName || nextSpeaker}`,
         });
       }
@@ -790,13 +803,16 @@ function ensureProductionCharacterResources(production) {
     }
   }
   const downloaded = [];
+  const npcSpeakers = namedNpcSpeakers(production.voice.speakers.items);
+  const characterRoot = path.join(localFilesRoot, "ba-characters");
   for (const stableKey of stableKeys) {
+    if (npcSpeakers.has(stableKey) || presidentVoiceReference(stableKey, characterRoot)) continue;
     const item = production.voice.speakers.items.find(candidate =>
       candidate.resolution?.type === "character" && candidate.resolution.stableKey === stableKey);
     const characterName = String(presidentVoiceProfile(stableKey)?.characterName || item?.resolution?.characterName || characterNameFor(stableKey)).trim();
     if (!characterName) throw new Error(`Cannot resolve a Chinese character name for ${stableKey}`);
-    const characterDirectory = path.join(localFilesRoot, "ba-characters", characterName);
-    if (!fs.existsSync(characterDirectory)) {
+    const voiceDirectory = path.join(characterRoot, characterName, "语音");
+    if (!countLocalVoiceReferences(voiceDirectory)) {
       downloadCharacter({ characterName });
       downloaded.push(characterName);
     }

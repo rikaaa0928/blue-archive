@@ -1050,7 +1050,12 @@ export function prepareReferenceAudio({ args, speaker, characterName, manifest }
     args,
     manualSelection,
   );
-  const clips = selectReferenceClips(candidates, args, speaker);
+  let clips;
+  try {
+    clips = selectReferenceClips(candidates, args, speaker);
+  } catch (error) {
+    throw new Error(`Reference ${speaker} -> ${characterName} (${characterDir}): ${error.message}`, { cause: error });
+  }
   const referenceText = mergeTtsLineBreaks(clips.map(clip => clip.text).join("\n\n"));
 
   if (!args.dryRun) {
@@ -1916,7 +1921,9 @@ async function main() {
   // it. The shared voice registry also honors the page's chapter-only override.
   for (const line of extractedVoiceLines) {
     if (line.speaker !== npcSpeakerKey) continue;
-    const sourceSpeaker = line.sourceSpeaker || npcSpeakerKey;
+    const sourceSpeaker = line.resolvedSpeaker && line.resolvedSpeaker !== npcSpeakerKey
+      ? line.resolvedSpeaker
+      : line.sourceSpeaker || npcSpeakerKey;
     const identity = npcVoiceIdentity({ speaker: sourceSpeaker, storyId });
     line.speaker = `__npc_designed__:${identity.id}`;
     line.characterName = speakerMap[sourceSpeaker] || sourceSpeaker;
