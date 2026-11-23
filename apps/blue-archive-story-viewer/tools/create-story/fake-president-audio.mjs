@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { presidentVoiceProfile } from './president-voice.mjs';
 
-export const fakePresidentEffectVersion = 'fake-president-electric-v2';
-const burstProbability = 0.5;
+export const fakePresidentEffectVersion = 'fake-president-electric-v3';
+const burstProbability = 0.8;
 export const isFakePresident = task => Boolean(presidentVoiceProfile(task.speaker)?.fake);
 
 export function processFakePresidentPcm(samples, sampleRate, seed) {
