@@ -34,6 +34,16 @@ test("preserves text without ruby annotations", () => {
   );
 });
 
+test("201050 emphasis dots preserve the title and do not create a spoken reading", () => {
+  const title = "連邦生徒会長";
+  const marked = `[ruby=・   ・   ・   ・   ・   ・]${title}[/ruby]`;
+  assert.deepEqual(collectRubyMappings([marked]), []);
+  assert.equal(replaceRubyWithReading(`それで……何の用かしら、${marked}？`),
+    `それで……何の用かしら、${title}？`);
+  const mappings = collectRubyMappings([marked, `[ruby=天才]${title}[/ruby]`]);
+  assert.equal(replaceRubySurfaceTextWithReadings(`${marked}と${title}`, mappings), `${title}と天才`);
+});
+
 test("preserves malformed ruby annotations instead of dropping text", () => {
   assert.equal(
     replaceRubyWithReading("[ruby=きょうやま]杏山カズサ"),

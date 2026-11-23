@@ -1,23 +1,18 @@
+const rubyAnnotation = /\[ruby=([^\]\r\n]+)\]([\s\S]*?)\[\/ruby\]/gi;
+const isEmphasisRuby = reading => /^[・･●•﹅﹆\s]+$/u.test(reading);
+
 export function replaceRubyWithReading(value) {
-  return String(value ?? "").replace(
-    /\[ruby=([^\]\r\n]+)\]([\s\S]*?)\[\/ruby\]/gi,
-    (_match, reading, surfaceText) => {
-      const normalizedReading = String(reading).trim();
-      return normalizedReading || surfaceText;
-    },
-  );
+  return replaceRubySurfaceTextWithReadings(value, []);
 }
 
 export function scanRubyMappings(values) {
   const readingsBySurfaceText = new Map();
   let annotationCount = 0;
   for (const value of values) {
-    for (const match of String(value ?? "").matchAll(
-      /\[ruby=([^\]\r\n]+)\]([\s\S]*?)\[\/ruby\]/gi,
-    )) {
+    for (const match of String(value ?? "").matchAll(rubyAnnotation)) {
       const reading = String(match[1]).trim();
       const surfaceText = String(match[2]);
-      if (!reading || !surfaceText) continue;
+      if (!reading || !surfaceText || isEmphasisRuby(reading)) continue;
       annotationCount++;
       const readings = readingsBySurfaceText.get(surfaceText) || new Set();
       readings.add(reading);
@@ -79,11 +74,22 @@ export function collectRubyMappings(values) {
 }
 
 export function replaceRubySurfaceTextWithReadings(voiceText, mappings) {
-  let normalized = replaceRubyWithReading(voiceText);
-  for (const { reading, surfaceText } of mappings) {
-    normalized = normalized.replaceAll(surfaceText, reading);
+  const text = String(voiceText ?? "");
+  const mapBareText = value => {
+    for (const { reading, surfaceText } of mappings) {
+      value = value.replaceAll(surfaceText, reading);
+    }
+    return value;
+  };
+  let normalized = "";
+  let offset = 0;
+  for (const match of text.matchAll(rubyAnnotation)) {
+    normalized += mapBareText(text.slice(offset, match.index));
+    const reading = match[1].trim();
+    normalized += reading && !isEmphasisRuby(reading) ? reading : match[2];
+    offset = match.index + match[0].length;
   }
-  return normalized;
+  return normalized + mapBareText(text.slice(offset));
 }
 
 export function replaceRubySurfaceTextWithReading(voiceText, sourceText) {
