@@ -26,9 +26,8 @@ test('electric bursts use voiced regions, repeat deterministically and leave eve
   const a = processFakePresidentPcm(input, rate, 'chapter:line');
   const b = processFakePresidentPcm(input, rate, 'chapter:line');
   assert.deepEqual(a, b); assert.deepEqual(input, original);
-  assert.equal(a.events.length, 2);
-  assert.ok(a.events[1].start - a.events[0].start >= .8);
-  assert.notDeepEqual(a.events, processFakePresidentPcm(input, rate, 'other-line').events);
+  assert.equal(a.events.length, 1);
+  assert.deepEqual(processFakePresidentPcm(input, rate, 'other-line'), { samples: input, events: [] });
   for (let i = 0; i < input.length; i++) {
     const within = a.events.some(e => i >= Math.round(e.start * rate) && i < Math.round((e.start + e.duration) * rate));
     if (!within) assert.equal(a.samples[i], input[i]);
@@ -40,7 +39,7 @@ test('electric bursts use voiced regions, repeat deterministically and leave eve
 
 test('short or silent clips do not get excessive bursts', () => {
   assert.equal(processFakePresidentPcm(signal(.4), rate, 'short').events.length, 0);
-  assert.equal(processFakePresidentPcm(signal(1), rate, 'short').events.length, 1);
+  assert.equal(processFakePresidentPcm(signal(1), rate, 'chapter:line').events.length, 1);
   assert.equal(processFakePresidentPcm(new Float32Array(rate * 5), rate, 'silent').events.length, 0);
 });
 
@@ -67,7 +66,7 @@ test('GUFO download applies fake effect once, retains clean source, and reproces
     const args = { provider: 'gufo', type: 'other', localFileRoot: root };
     const task = { taskId: 'test', index: 3, speaker: '가짜 총학생회장 언노운', provider: 'gufo', status: 'PENDING', generatedText: 'テストです。', synthesis: { baseUrl: 'http://fixture.test', model: 'fish-drama-3' } };
     await pollSingleTask({ args, task, storyId: 'fixture' });
-    assert.equal(requests, 1); assert.equal(task.audioEffectVersion, fakePresidentEffectVersion); assert.equal(task.audioEffectParameters.events.length, 2);
+    assert.equal(requests, 1); assert.equal(task.audioEffectVersion, fakePresidentEffectVersion); assert.equal(task.audioEffectParameters.events.length, 1);
     assert.ok(fs.existsSync(task.audioEffectSourcePath));
     const bytes = fs.readFileSync(task.audioPath); const seed = task.audioEffectSeed;
     await pollSingleTask({ args, task, storyId: 'fixture' }); assert.equal(requests, 1); assert.deepEqual(fs.readFileSync(task.audioPath), bytes);

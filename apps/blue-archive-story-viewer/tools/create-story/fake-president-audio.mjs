@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { presidentVoiceProfile } from './president-voice.mjs';
 
-export const fakePresidentEffectVersion = 'fake-president-electric-v1';
+export const fakePresidentEffectVersion = 'fake-president-electric-v2';
+const burstProbability = 0.5;
 export const isFakePresident = task => Boolean(presidentVoiceProfile(task.speaker)?.fake);
 
 export function processFakePresidentPcm(samples, sampleRate, seed) {
@@ -10,7 +11,7 @@ export function processFakePresidentPcm(samples, sampleRate, seed) {
   let state = Number.parseInt(crypto.createHash('sha256').update(String(seed)).digest('hex').slice(0, 8), 16) || 1;
   const random = () => { state ^= state << 13; state ^= state >>> 17; state ^= state << 5; return (state >>> 0) / 0x100000000; };
   const duration = samples.length / sampleRate;
-  if (duration < .6) return { samples: output, events: [] };
+  if (duration < .6 || random() >= burstProbability) return { samples: output, events: [] };
   const seconds = Math.min(.2, duration / 5);
   const length = Math.round(seconds * sampleRate);
   const candidates = [];
@@ -23,10 +24,9 @@ export function processFakePresidentPcm(samples, sampleRate, seed) {
     maxRms = Math.max(maxRms, rms);
     candidates.push({ offset, rms });
   }
-  let available = candidates.filter(item => item.rms >= Math.max(.003, maxRms * .3));
+  const available = candidates.filter(item => item.rms >= Math.max(.003, maxRms * .3));
   const events = [];
-  const count = duration >= 2.4 ? 2 : 1;
-  while (events.length < count && available.length) {
+  if (available.length) {
     const { offset } = available[Math.floor(random() * available.length)];
     const edge = Math.min(Math.round(.018 * sampleRate), Math.floor(length / 2));
     for (let j = 0; j < length; j++) {
@@ -40,12 +40,11 @@ export function processFakePresidentPcm(samples, sampleRate, seed) {
       output[offset + j] = value * (1 - envelope) + effect * envelope;
     }
     events.push({ start: offset / sampleRate, duration: seconds });
-    available = available.filter(item => Math.abs(item.offset - offset) >= Math.round(.8 * sampleRate));
   }
   let peak = 0;
   for (const value of output) peak = Math.max(peak, Math.abs(value));
   if (peak > .999) for (let i = 0; i < output.length; i++) output[i] *= .999 / peak;
-  return { samples: output, events: events.sort((a, b) => a.start - b.start) };
+  return { samples: output, events };
 }
 
 export function applyFakePresidentAudio(input, output, { storyId, task }) {
