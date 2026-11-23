@@ -141,7 +141,7 @@
       <section v-else-if="section === 'production-voice'" class="voice-stack">
         <section class="stage-card">
           <div class="stage-heading"><div><p class="eyebrow">SPEAKERS & REFERENCES</p><h2>说话人与参考音</h2></div><span :class="['badge', production.voice.speakers.ready ? 'completed' : 'ready']">{{ speakerStateLabel }}</span></div>
-          <p class="stage-description">角色信息库可唯一匹配且有日语语音时自动确认。这里仅列出未知、团体、NPC、无语音或多候选等例外。尚无声音素材的角色可选“暂不配音”，保留画面与字幕。</p>
+          <p class="stage-description">角色信息库可唯一匹配且有日语语音时自动确认。默认显示需要检查或已手动调整的说话人。尚无声音素材的角色可选“暂不配音”，保留画面与字幕。</p>
           <label><input v-model="showAllSpeakers" type="checkbox" /> 显示已自动确认的角色</label>
           <button v-if="!production.voice.speakers.scannedAt" class="primary" :disabled="busy" @click="run('production-speaker-scan')">自动识别说话人</button>
           <button v-else class="ghost small" :disabled="busy" @click="rescanSpeakers">重新扫描说话人</button>
@@ -178,7 +178,7 @@
                 </div>
               </details>
               <div class="speaker-batch-toolbar">
-                <label class="speaker-batch-all"><input type="checkbox" :checked="allHumanSpeakersSelected" @change="toggleAllHumanSpeakers($event.target.checked)" /> 全选例外</label>
+                <label class="speaker-batch-all"><input type="checkbox" :checked="allHumanSpeakersSelected" @change="toggleAllHumanSpeakers($event.target.checked)" /> 全选当前列表</label>
                 <b>已选 {{ speakerBatchSelection.size }} 个说话人</b>
                 <select v-model="speakerBatchDraft.type">
                   <option value="character">批量映射到角色</option>
@@ -610,7 +610,9 @@ async function addCustomCharacter() {
   finally { addingCustomCharacter.value = false; }
 }
 const showAllSpeakers = ref(false);
-const humanSpeakers = computed(() => production.value?.voice.speakers.items.filter(item => showAllSpeakers.value || item.requiresHuman || item.resolution?.type === "silent") || []);
+const humanSpeakers = computed(() => production.value?.voice.speakers.items.filter(item =>
+  showAllSpeakers.value || item.requiresHuman || item.resolvedAt || item.resolution?.type === "silent"
+) || []);
 const storyCharacterNameReferences = computed(() => production.value?.voice.speakers.characterNameReferences || []);
 const storyCharacterNameReferenceByKey = computed(() => new Map(storyCharacterNameReferences.value.map(item => [item.stableKey, item])));
 function speakerNameReference(item) { return storyCharacterNameReferenceByKey.value.get(item.sourceSpeaker) || storyCharacterNameReferenceByKey.value.get(item.stableKey); }
