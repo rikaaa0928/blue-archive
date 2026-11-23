@@ -1,1 +1,16 @@
-<!doctype html><html><head><meta charset="UTF-8"><style>html,body,#app{margin:0;width:100%;height:100%;overflow:hidden;background:black}*{box-sizing:border-box}</style></head><body><div id="app"></div><script type="module" src="/main.mjs"></script></body></html>
+<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: black; }
+    * { box-sizing: border-box; }
+    /* Canvas exports glyphs individually, so DOM layout must keep their full advances. */
+    #app { text-spacing-trim: space-all; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/main.mjs"></script>
+</body>
+</html>
