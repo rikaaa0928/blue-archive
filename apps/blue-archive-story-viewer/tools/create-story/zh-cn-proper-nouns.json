@@ -43,6 +43,21 @@
   },
   "entries": [
     {
+      "traditional": ["久遠寺卡農"],
+      "japanese": ["久遠寺カノン"],
+      "simplified": "久远寺卡农",
+      "category": "character",
+      "source": "project-custom",
+      "note": "活动 865 日服剧本确认姓氏为久遠寺。沿用本项目字幕的「卡农」作为暂定名；截至 2026-11-25 未查到 BAbel 或 GameKee 图鉴主名。"
+    },
+    {
+      "traditional": ["卡農"],
+      "japanese": ["カノン"],
+      "simplified": "卡农",
+      "category": "character",
+      "source": "project-custom"
+    },
+    {
       "traditional": ["奇普托斯"],
       "japanese": ["キヴォトス"],
       "simplified": "基沃托斯",

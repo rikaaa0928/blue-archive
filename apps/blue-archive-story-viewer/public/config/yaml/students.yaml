@@ -6578,3 +6578,60 @@
   armorType: Unarmed
   bulletType: Pierce
   weapon: SMG
+# 2026-11-25 日服 1.75.479435：编号与日文名来自 CharacterDB / LocalizeCharProfileDB。
+# 采用 GameKee 图鉴主名「学美」「乌拉拉」：https://www.gamekee.com/ba/730560.html
+# GameKee 招募公告的不同写法保留为别名：https://www.gamekee.com/ba/730736.html
+# 「阿奈美」「丽良」亦见于 TapTap 日服玩家讨论：https://www.taptap.cn/app/185383/topic?os=ios
+- id: 10154
+  familyName:
+    cn: 云类鹫
+    jp: 雲類鷲
+    en: Uruwashi
+    kr: 우루와시
+  name:
+    cn: 学美
+    jp: マナミ
+    en: Manami
+    kr: 마나미
+  nickname:
+    - 真奈美
+    - 阿奈美
+  birthday:
+    month: 6
+    day: 19
+  club: 艺术评议会
+  clubCode: AssemblyOfArts
+  affiliation: 狂猎
+  schoolCode: WildHunt
+  rarity: 3
+  type: Striker
+  armorType: Unarmed
+  bulletType: Sonic
+  weapon: SMG
+# GameKee 图鉴主名：https://www.gamekee.com/ba/730561.html
+- id: 20064
+  familyName:
+    cn: 云林院
+    jp: 雲林院
+    en: Unrinin
+    kr: 운린인
+  name:
+    cn: 乌拉拉
+    jp: ウララ
+    en: Urara
+    kr: 우라라
+  nickname:
+    - 丽
+    - 丽良
+  birthday:
+    month: 7
+    day: 28
+  club: 艺术评议会
+  clubCode: AssemblyOfArts
+  affiliation: 狂猎
+  schoolCode: WildHunt
+  rarity: 3
+  type: Special
+  armorType: Unarmed
+  bulletType: Pierce
+  weapon: HG
