@@ -5,6 +5,7 @@ import {
   extractIllustratedBookVoiceLines,
   extractVoiceLines,
   searchCharacter,
+  searchCharacterWithStudentAliases,
 } from "./download-ba-character.mjs";
 
 test('Rin resolves independently from Karin and partial suffixes cannot identify characters', () => {
@@ -18,6 +19,21 @@ test('Rin resolves independently from Karin and partial suffixes cannot identify
   assert.equal(searchCharacter(characters, 'ユキ'), null);
   assert.equal(searchCharacter(characters, 'Karin'), karin);
   assert.equal(searchCharacter(characters, '黑皮女仆'), karin);
+});
+
+test("resolves Manami's project and multilingual names to the exact GameKee entry", () => {
+  const manami = { name: "学美", name_alias: "议长", content_id: 730560 };
+  const other = { name: "美", name_alias: "ミナミ" };
+  for (const name of ["真奈美", "雲類鷲マナミ", "マナミ", "우루와시 마나미", "마나미", "学美"]) {
+    assert.equal(searchCharacterWithStudentAliases([manami, other], name), manami);
+  }
+  assert.equal(searchCharacterWithStudentAliases([manami, other], "奈美"), null);
+});
+
+test("does not infer a reference voice when student aliases resolve to distinct GameKee entries", () => {
+  const student = { name: { cn: "甲" }, nickname: ["乙", "丙"] };
+  const characters = [{ name: "乙", content_id: 1 }, { name: "丙", content_id: 2 }];
+  assert.equal(searchCharacterWithStudentAliases(characters, "甲", [student]), null);
 });
 
 function editor(...paragraphs) {

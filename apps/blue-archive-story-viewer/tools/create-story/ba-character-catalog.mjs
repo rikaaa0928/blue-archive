@@ -1,13 +1,14 @@
 import { presidentVoiceProfile } from './president-voice.mjs';
-import { searchCharacter } from "./download-ba-character.mjs";
+import { readPlayerStudents, searchCharacter } from "./download-ba-character.mjs";
 import { configuredPath, globalTableDirectory, scenarioSchemaPath } from "./local-paths.mjs";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import url from "url";
 
-import yaml from "js-yaml";
 import xxhash from "xxhashjs";
+
+export { readPlayerStudents };
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, "..", "..");
@@ -40,13 +41,6 @@ const playerCharacterTableCachePath = path.join(
   "ScenarioCharacterNameExcelTable.json",
 );
 const playerCharacterTableCacheTtlMs = 60 * 60 * 1000;
-const playerStudentsYamlPath = path.join(
-  appRoot,
-  "public",
-  "config",
-  "yaml",
-  "students.yaml",
-);
 const properNounsPath = path.join(__dirname, "zh-cn-proper-nouns.json");
 const aggregatedLexiconCachePath = path.join(
   appRoot,
@@ -578,14 +572,6 @@ export function syncPlayerExcelTablesFromUnpacked() {
     synced.push({ file: spec.excelFile, rows: mergedRows.length, path: excelPath });
   }
   return synced;
-}
-
-export function readPlayerStudents() {
-  const students = yaml.load(fs.readFileSync(playerStudentsYamlPath, "utf8"));
-  if (!Array.isArray(students)) {
-    throw new Error(`${playerStudentsYamlPath} must contain an array`);
-  }
-  return students;
 }
 
 export async function loadTraditionalToSimplifiedCharacterNameMap() {

@@ -22,7 +22,8 @@ import {
 import {
   fetchCharacterList,
   fetchContentJson,
-  searchCharacter,
+  readPlayerStudents,
+  searchCharacterWithStudentAliases,
 } from "../../create-story/download-ba-character.mjs";
 import {
   fillMissingTextCnFromTextTw,
@@ -569,6 +570,7 @@ export async function scanVoiceAvailability(story, {
     ? cache.characters.items
     : null;
   const characterNameFor = playerCharacterNameByKey(characterRows);
+  const students = readPlayerStudents();
   const items = [];
   for (const stableKey of stableKeys) {
     const custom = presidentVoiceReference(stableKey, path.join(localFilesRoot, "ba-characters"));
@@ -595,7 +597,7 @@ export async function scanVoiceAvailability(story, {
       cache.characters = { checkedAt: nowIso(), items: remoteCharacters };
       writeJsonAtomic(cachePath, cache);
     }
-    const remoteCharacter = searchCharacter(remoteCharacters, characterName);
+    const remoteCharacter = searchCharacterWithStudentAliases(remoteCharacters, characterName, students);
     if (!remoteCharacter) {
       items.push({ stableKey, characterName, available: false, reason: "download-source-missing" });
       continue;

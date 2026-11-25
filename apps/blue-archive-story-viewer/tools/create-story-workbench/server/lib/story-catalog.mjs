@@ -17,7 +17,8 @@ import {
 import {
   fetchCharacterList,
   fetchContentJson,
-  searchCharacter,
+  readPlayerStudents,
+  searchCharacterWithStudentAliases,
 } from "../../../create-story/download-ba-character.mjs";
 import {
   ensureStoryBaseAssets,
@@ -557,6 +558,7 @@ async function inspectSeriesSpeakers(allRows, logger = console) {
   const cacheAge = cache.characters?.checkedAt
     ? Date.now() - Date.parse(cache.characters.checkedAt)
     : Number.POSITIVE_INFINITY;
+  const students = readPlayerStudents();
   const remoteCharacters =
     cacheAge < 24 * 60 * 60 * 1000 && Array.isArray(cache.characters?.items)
       ? cache.characters.items
@@ -661,8 +663,8 @@ async function inspectSeriesSpeakers(allRows, logger = console) {
     }
 
     const remoteChar =
-      searchCharacter(remoteCharacters, lookupName) ||
-      (nameJp ? searchCharacter(remoteCharacters, nameJp) : null);
+      searchCharacterWithStudentAliases(remoteCharacters, lookupName, students) ||
+      (nameJp ? searchCharacterWithStudentAliases(remoteCharacters, nameJp, students) : null);
     if (!remoteChar) {
       missingVoiceSpeakers.push({
         speakerKr,

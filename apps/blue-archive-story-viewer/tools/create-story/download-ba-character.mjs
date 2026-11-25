@@ -2,9 +2,11 @@ import fs from "fs";
 import path from "path";
 import url from "url";
 import { pathToFileURL } from "node:url";
+import yaml from "js-yaml";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, "..", "..");
+const studentsPath = path.join(appRoot, "public", "config", "yaml", "students.yaml");
 const apiBase = "https://www.gamekee.com";
 const playableEntryId = 49443;
 const npcEntryId = 107619;
@@ -182,6 +184,51 @@ export function searchCharacter(characters, keyword) {
     );
   }
   return aliasMatches[0] ?? null;
+}
+
+export function readPlayerStudents() {
+  const students = yaml.load(fs.readFileSync(studentsPath, "utf8"));
+  if (!Array.isArray(students)) {
+    throw new Error(`${studentsPath} must contain an array`);
+  }
+  return students;
+}
+
+function studentNames(student) {
+  const names = new Set(student.nickname ?? []);
+  for (const [language, name] of Object.entries(student.name ?? {})) {
+    if (!name) continue;
+    names.add(name);
+    const family = student.familyName?.[language];
+    if (family) {
+      names.add(family + name);
+      names.add(`${family} ${name}`);
+    }
+  }
+  return names;
+}
+
+export function searchCharacterWithStudentAliases(characters, keyword, students) {
+  const direct = searchCharacter(characters, keyword);
+  if (direct) return direct;
+
+  const query = normalizeText(keyword);
+  if (!query) return null;
+  const candidates = (students ?? readPlayerStudents()).map(student => studentNames(student))
+    .filter(names => [...names].some(name => normalizeText(name) === query));
+  if (candidates.length !== 1) return null;
+
+  const matches = new Map();
+  for (const name of candidates[0]) {
+    try {
+      const match = searchCharacter(characters, name);
+      if (match) matches.set(match.content_id || match, match);
+    } catch {
+      // A shared GameKee alias cannot safely identify the reference voice.
+      return null;
+    }
+  }
+  return matches.size === 1 ? matches.values().next().value : null;
 }
 
 async function downloadFile(sourceUrl, destination) {
@@ -502,7 +549,7 @@ export async function downloadCharacter(name, outputBase, { referencesOnly = fal
   console.log("[1/6] 获取角色列表...");
   const characters = await fetchCharacterList();
   console.log(`  共加载 ${characters.length} 个角色`);
-  const character = searchCharacter(characters, name);
+  const character = searchCharacterWithStudentAliases(characters, name);
   if (!character) {
     throw new CharacterNotFoundError(name);
   }
