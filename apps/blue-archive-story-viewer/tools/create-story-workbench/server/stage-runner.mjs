@@ -713,9 +713,31 @@ function replaceScriptSpeaker(unit, sourceSpeaker, nextSpeaker) {
 }
 
 function namedNpcSpeakers(items) {
-  return new Set(items
-    .filter(item => item.resolution?.type === "npc" && !Number.isSafeInteger(item.storyIndex))
-    .map(item => item.stableKey));
+  const npcSpeakers = new Set();
+  const unavailableReasons = new Set([
+    "download-source-missing", "download-source-unsupported", "japanese-voice-missing",
+  ]);
+  const characterRoot = path.join(localFilesRoot, "ba-characters");
+  const collectiveMembers = new Set(items.flatMap(item =>
+    item.resolution?.type === "collective" ? item.resolution.members ?? [] : []));
+  for (const item of items) {
+    if (Number.isSafeInteger(item.storyIndex)) continue;
+    const { resolution, stableKey, characterName } = item;
+    if (resolution?.type === "npc") {
+      npcSpeakers.add(stableKey);
+      continue;
+    }
+    // Keep the identity mapping when the scan already established that this
+    // target has no downloadable voice. A newly added local reference wins.
+    if (resolution?.type !== "character" || resolution.stableKey !== stableKey ||
+        !characterName || resolution.characterName !== characterName ||
+        item.available !== false || !unavailableReasons.has(item.reason) ||
+        collectiveMembers.has(stableKey)) continue;
+    if (presidentVoiceReference(stableKey, characterRoot) ||
+        countLocalVoiceReferences(path.join(characterRoot, characterName, "语音"))) continue;
+    npcSpeakers.add(stableKey);
+  }
+  return npcSpeakers;
 }
 
 export function prepareProductionVoiceInput(workspace, { requireScript = true } = {}) {
@@ -806,7 +828,11 @@ function ensureProductionCharacterResources(production) {
   const npcSpeakers = namedNpcSpeakers(production.voice.speakers.items);
   const characterRoot = path.join(localFilesRoot, "ba-characters");
   for (const stableKey of stableKeys) {
-    if (npcSpeakers.has(stableKey) || presidentVoiceReference(stableKey, characterRoot)) continue;
+    if (npcSpeakers.has(stableKey)) {
+      console.log(`Reference ${stableKey}: use designed NPC voice`);
+      continue;
+    }
+    if (presidentVoiceReference(stableKey, characterRoot)) continue;
     const item = production.voice.speakers.items.find(candidate =>
       candidate.resolution?.type === "character" && candidate.resolution.stableKey === stableKey);
     const characterName = String(presidentVoiceProfile(stableKey)?.characterName || item?.resolution?.characterName || characterNameFor(stableKey)).trim();

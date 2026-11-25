@@ -548,6 +548,21 @@ test('an unknown line mapped to a named NPC uses the same NPC identity', () => {
     assert.equal(config.lines[0].resolution, 'anonymous');
     assert.equal(config.lines[0].resolvedSpeaker, '마이');
     assert.equal(config.lines[1].resolution, 'anonymous');
+
+    // Mapping the named NPC to itself should also work when the catalog
+    // confirms that it has no downloadable Japanese voice.
+    recordSpeakerScan(workspace.id, [
+      { stableKey: 'line:0', storyIndex: 0, sourceSpeaker: '???', reason: 'unknown-speaker',
+        resolution: { type: 'character', stableKey: '테스트', characterName: '测试无声角色' } },
+      { stableKey: '테스트', sourceSpeaker: '마이', characterName: '测试无声角色', available: false,
+        reason: 'download-source-missing',
+        resolution: { type: 'character', stableKey: '테스트', characterName: '测试无声角色' } },
+    ]);
+    const fallback = prepareProductionVoiceInput(workspace);
+    assert.deepEqual(fallback.config.lines.map(line => [line.storyIndex, line.resolution, line.resolvedSpeaker]), [
+      [0, 'anonymous', '테스트'],
+      [1, 'anonymous', '테스트'],
+    ]);
   } finally { fs.rmSync(workspaceDirectory(identity), { recursive: true, force: true }); }
 });
 
