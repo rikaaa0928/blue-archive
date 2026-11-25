@@ -87,18 +87,47 @@ import {
 
 import { registerNextEpisodeCover } from "./lib/next-episode-cover.mjs";
 
-function playerCharacterNameByKey() {
+function playerCharacterRows() {
   try {
     syncPlayerExcelTablesFromUnpacked();
   } catch {}
   const tablePath = path.join(localFilesRoot, "player-data", "ScenarioCharacterNameExcelTable.json");
   const payload = readJson(tablePath, []);
   const rows = Array.isArray(payload) ? payload : payload.content ?? payload.DataList ?? [];
-  const byId = new Map(rows.map(rawRow => {
-    const row = rawRow?.Bytes ?? rawRow;
-    return [Number(row.CharacterName), String(row.NameCN || row.NameJP || "")];
-  }));
+  return rows.map(row => row?.Bytes ?? row);
+}
+
+function playerCharacterNameByKey(rows = playerCharacterRows()) {
+  const byId = new Map(rows.map(row => [Number(row.CharacterName), String(row.NameCN || row.NameJP || "")]));
   return stableKey => byId.get(getPlayerCharacterId(stableKey)) ?? "";
+}
+
+export function scenarioVoiceAliases(rows) {
+  const namedByAssets = new Map();
+  const anonymous = row => isUnknownScenarioSpeaker(row.NameJP) ||
+    /(?:^|\s)(?:소녀|소년)$/u.test(String(row.NameKR ?? "").trim());
+  const assetKey = row => {
+    const portrait = String(row.SmallPortrait ?? "");
+    const spine = String(row.SpinePrefabName ?? "");
+    if (!/\/Student_Portrait_(?:CH|NP)\d+$/iu.test(portrait) || !spine) return "";
+    return JSON.stringify([portrait, spine]);
+  };
+  for (const row of rows) {
+    const stableKey = String(row.NameKR ?? "").trim();
+    const assets = assetKey(row);
+    if (!assets || !stableKey || !row.NameJP || anonymous(row) ||
+        Number(row.CharacterName) !== getPlayerCharacterId(stableKey)) continue;
+    const candidates = namedByAssets.get(assets) ?? new Set();
+    candidates.add(stableKey);
+    namedByAssets.set(assets, candidates);
+  }
+  const aliases = new Map();
+  for (const row of rows) {
+    if (!anonymous(row)) continue;
+    const candidates = namedByAssets.get(assetKey(row));
+    if (candidates?.size === 1) aliases.set(Number(row.CharacterName), [...candidates][0]);
+  }
+  return stableKey => aliases.get(getPlayerCharacterId(stableKey));
 }
 
 function run(command, args, options = {}) {
@@ -516,12 +545,15 @@ export function countLocalVoiceReferences(voiceDirectory) {
     : 0;
 }
 
-export async function scanVoiceAvailability(story, { skipVoiced = false } = {}) {
-  const stableKeys = [...new Set(story.content
+export async function scanVoiceAvailability(story, {
+  skipVoiced = false, aliasFor = () => undefined, characterRows,
+} = {}) {
+  const sourceKeys = [...new Set(story.content
     .filter(unit => !skipVoiced || !String(unit.VoiceJp ?? "").trim())
     .map(unit => parseScenarioScriptSpeakers(unit).dialogueSpeaker)
     .filter(Boolean))]
     .filter(stableKey => !/^\?{2,}$/u.test(stableKey));
+  const stableKeys = [...new Set(sourceKeys.map(key => aliasFor(key) ?? key))];
   if (!stableKeys.length) return [];
   const cachePath = path.join(
     localFilesRoot,
@@ -536,7 +568,7 @@ export async function scanVoiceAvailability(story, { skipVoiced = false } = {}) 
   let remoteCharacters = cacheAge < 24 * 60 * 60 * 1000 && Array.isArray(cache.characters?.items)
     ? cache.characters.items
     : null;
-  const characterNameFor = playerCharacterNameByKey();
+  const characterNameFor = playerCharacterNameByKey(characterRows);
   const items = [];
   for (const stableKey of stableKeys) {
     const custom = presidentVoiceReference(stableKey, path.join(localFilesRoot, "ba-characters"));
@@ -611,7 +643,12 @@ export async function scanVoiceAvailability(story, { skipVoiced = false } = {}) 
       japaneseAudioCount,
     });
   }
-  return items;
+  const byKey = new Map(items.map(item => [item.stableKey, item]));
+  return sourceKeys.map(stableKey => {
+    const target = aliasFor(stableKey);
+    const item = byKey.get(target ?? stableKey);
+    return target ? { ...item, stableKey, aliasTarget: target } : item;
+  });
 }
 
 async function voiceCatalog(workspace) {
@@ -631,9 +668,11 @@ async function voiceCatalog(workspace) {
 
 export async function productionSpeakerScan(workspace) {
   const story = productionInputStory(workspace.id, { includeCn: false, includeScript: false });
-  const availability = await scanVoiceAvailability(story, { skipVoiced: true });
+  const characterRows = playerCharacterRows();
+  const aliasFor = scenarioVoiceAliases(characterRows);
+  const availability = await scanVoiceAvailability(story, { skipVoiced: true, aliasFor, characterRows });
   const availabilityByKey = new Map(availability.map(item => [item.stableKey, item]));
-  const nameByKey = playerCharacterNameByKey();
+  const nameByKey = playerCharacterNameByKey(characterRows);
   const inferences = await inferCollectiveSpeakers(story, {
     resolveCharacterName: key => availabilityByKey.get(key)?.characterName || nameByKey(key),
   });
@@ -683,14 +722,16 @@ export async function productionSpeakerScan(workspace) {
     }
     if (known.has(dialogueSpeaker)) return;
     known.add(dialogueSpeaker);
+    const hasResolution = catalog.available === true ||
+      (catalog.aliasTarget && unavailableVoiceReasons.has(catalog.reason));
     items.push({
       ...catalog,
       sourceSpeaker: dialogueSpeaker,
       storyIndices: [...(storyIndicesBySpeaker.get(dialogueSpeaker) ?? [])],
-      requiresHuman: catalog.available !== true,
-      resolution: catalog.available === true ? {
+      requiresHuman: !hasResolution,
+      resolution: hasResolution ? {
         type: "character",
-        stableKey: dialogueSpeaker,
+        stableKey: catalog.aliasTarget ?? dialogueSpeaker,
         characterName: catalog.characterName,
       } : null,
     });
@@ -712,11 +753,12 @@ function replaceScriptSpeaker(unit, sourceSpeaker, nextSpeaker) {
   );
 }
 
+const unavailableVoiceReasons = new Set([
+  "download-source-missing", "download-source-unsupported", "japanese-voice-missing",
+]);
+
 function namedNpcSpeakers(items) {
   const npcSpeakers = new Set();
-  const unavailableReasons = new Set([
-    "download-source-missing", "download-source-unsupported", "japanese-voice-missing",
-  ]);
   const characterRoot = path.join(localFilesRoot, "ba-characters");
   const collectiveMembers = new Set(items.flatMap(item =>
     item.resolution?.type === "collective" ? item.resolution.members ?? [] : []));
@@ -729,13 +771,14 @@ function namedNpcSpeakers(items) {
     }
     // Keep the identity mapping when the scan already established that this
     // target has no downloadable voice. A newly added local reference wins.
-    if (resolution?.type !== "character" || resolution.stableKey !== stableKey ||
+    const target = item.aliasTarget ?? stableKey;
+    if (resolution?.type !== "character" || resolution.stableKey !== target ||
         !characterName || resolution.characterName !== characterName ||
-        item.available !== false || !unavailableReasons.has(item.reason) ||
-        collectiveMembers.has(stableKey)) continue;
-    if (presidentVoiceReference(stableKey, characterRoot) ||
+        item.available !== false || !unavailableVoiceReasons.has(item.reason) ||
+        collectiveMembers.has(target)) continue;
+    if (presidentVoiceReference(target, characterRoot) ||
         countLocalVoiceReferences(path.join(characterRoot, characterName, "语音"))) continue;
-    npcSpeakers.add(stableKey);
+    npcSpeakers.add(target);
   }
   return npcSpeakers;
 }

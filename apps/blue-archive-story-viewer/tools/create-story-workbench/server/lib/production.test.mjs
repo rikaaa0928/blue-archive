@@ -37,7 +37,7 @@ import {
 } from "./production.mjs";
 import { jsonDigest, storyDigest, workspaceDirectory } from "./utils.mjs";
 import { ensureWorkspace } from "./workspaces.mjs";
-import { productionTtsIndices, prepareProductionVoiceInput, productionReferencePrepare, productionTts } from "../stage-runner.mjs";
+import { productionTtsIndices, prepareProductionVoiceInput, productionReferencePrepare, productionTts, scenarioVoiceAliases } from "../stage-runner.mjs";
 
 const identity = { type: "other", storyId: "999999999902" };
 const candidateIdentity = { type: "other", storyId: "999999999903" };
@@ -531,6 +531,25 @@ test('silent character resolution skips only its dialogue, preserves tracks and 
   } finally {fs.rmSync(root,{recursive:true,force:true});}
 });
 
+test('scenario voice aliases require matching portrait and Spine and one named target', () => {
+  const character = (key, NameKR, NameJP, id) => ({
+    CharacterName: getPlayerCharacterId(key), NameKR, NameJP,
+    SmallPortrait: `UIs/01_Common/01_Character/Student_Portrait_${id}`,
+    SpinePrefabName: `UIs/03_Scenario/02_Character/CharacterSpine_${id}`,
+  });
+  const alias = character('카논 안대', '안대를 한 소녀', '眼帯の少女', 'CH0341');
+  const canon = character('카논', '카논', 'カノン', 'CH0341');
+  const other = character('우라라', '우라라', 'ウララ', 'CH0340');
+  const resolve = scenarioVoiceAliases([alias, canon, other]);
+  assert.equal(resolve('카논 안대'), '카논');
+  assert.equal(resolve('카논'), undefined);
+  assert.equal(resolve('???'), undefined);
+  assert.equal(scenarioVoiceAliases([alias, canon, { ...other, SmallPortrait: alias.SmallPortrait }])('카논 안대'), '카논');
+  assert.equal(scenarioVoiceAliases([
+    alias, canon, { ...other, SmallPortrait: alias.SmallPortrait, SpinePrefabName: alias.SpinePrefabName },
+  ])('카논 안대'), undefined);
+});
+
 test('an unknown line mapped to a named NPC uses the same NPC identity', () => {
   const identity = { type: 'other', storyId: '999999999925' };
   const workspace = ensureWorkspace(identity);
@@ -563,6 +582,16 @@ test('an unknown line mapped to a named NPC uses the same NPC identity', () => {
       [0, 'anonymous', '테스트'],
       [1, 'anonymous', '테스트'],
     ]);
+
+    recordSpeakerScan(workspace.id, [
+      { stableKey: '마이', sourceSpeaker: '마이', aliasTarget: '테스트',
+        characterName: '测试无声角色', available: false, reason: 'download-source-missing',
+        resolution: { type: 'character', stableKey: '테스트', characterName: '测试无声角色' } },
+    ]);
+    const aliasOnly = prepareProductionVoiceInput(workspace);
+    assert.equal(aliasOnly.config.lines[0].resolvedSpeaker, '테스트');
+    assert.equal(aliasOnly.config.lines[0].resolution, 'anonymous');
+    assert.match(aliasOnly.story.content[1].ScriptKr, /;마이;/u);
   } finally { fs.rmSync(workspaceDirectory(identity), { recursive: true, force: true }); }
 });
 
