@@ -6579,8 +6579,8 @@
   bulletType: Pierce
   weapon: SMG
 # 2026-11-25 日服 1.75.479435：编号与日文名来自 CharacterDB / LocalizeCharProfileDB。
-# 采用 GameKee 图鉴主名「学美」「乌拉拉」：https://www.gamekee.com/ba/730560.html
-# GameKee 招募公告的不同写法保留为别名：https://www.gamekee.com/ba/730736.html
+# 项目首选名采用碧蓝档案资讯站 2026-11-24「学生介绍·技能篇」中的「真奈美」「乌拉拉」。
+# GameKee 图鉴的「学美」保留为别名：https://www.gamekee.com/ba/730560.html
 # 「阿奈美」「丽良」亦见于 TapTap 日服玩家讨论：https://www.taptap.cn/app/185383/topic?os=ios
 - id: 10154
   familyName:
@@ -6589,12 +6589,12 @@
     en: Uruwashi
     kr: 우루와시
   name:
-    cn: 学美
+    cn: 真奈美
     jp: マナミ
     en: Manami
     kr: 마나미
   nickname:
-    - 真奈美
+    - 学美
     - 阿奈美
   birthday:
     month: 6
@@ -6608,7 +6608,7 @@
   armorType: Unarmed
   bulletType: Sonic
   weapon: SMG
-# GameKee 图鉴主名：https://www.gamekee.com/ba/730561.html
+# GameKee 图鉴同样使用「乌拉拉」，招募译文的「丽」保留为别名：https://www.gamekee.com/ba/730736.html
 - id: 20064
   familyName:
     cn: 云林院
