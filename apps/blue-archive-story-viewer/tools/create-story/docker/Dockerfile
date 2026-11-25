@@ -19,4 +19,6 @@ RUN git clone --filter=blob:none \
     && dotnet build /app/third_party/Cpp2IL/LibCpp2IL/LibCpp2IL.csproj -f net10.0
 COPY extract-story-tables.py /opt/ba-story-tools/extract-story-tables.py
 COPY extract-story-assets.py /opt/ba-story-tools/extract-story-assets.py
+COPY jp-unity-6.patch /opt/ba-story-tools/jp-unity-6.patch
+RUN git apply /opt/ba-story-tools/jp-unity-6.patch
 ENTRYPOINT ["uv", "run", "--no-sync", "ba-downloader"]

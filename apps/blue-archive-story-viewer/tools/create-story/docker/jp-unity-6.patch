@@ -1,0 +1,20 @@
+--- a/src/ba_downloader/infrastructure/extraction/assetripper/exporter.py
++++ b/src/ba_downloader/infrastructure/extraction/assetripper/exporter.py
+@@ -940,4 +940,8 @@
+                 "AssetRipper runtime metadata is missing GameMainConfig."
+             )
++        # Unity 6 may omit the version from PlayerSettings, while the APK
++        # release and the decoded server configuration are still available.
++        if bundle_version is None:
++            bundle_version = context.require_resource_version()
+         if not isinstance(bundle_version, str):
+             raise AssetRipperExportError(
+--- a/src/ba_downloader/infrastructure/tools/dump_backend.py
++++ b/src/ba_downloader/infrastructure/tools/dump_backend.py
+@@ -31,5 +31,5 @@
+ LIBCPP2IL_PROJECT = Path("LibCpp2IL") / "LibCpp2IL.csproj"
+ EXPORTER_PROJECT_NAME = "dumpcs_exporter"
+-UNITY_VERSION_PATTERN = re.compile(r"(20\d{2}\.\d+\.\d+[a-z]\d+)", re.IGNORECASE)
++UNITY_VERSION_PATTERN = re.compile(r"(?<!\d)((?:20\d{2}|6\d{3})\.\d+\.\d+[a-z]\d+)", re.IGNORECASE)
+
+ EXPORTER_TEMPLATE_DIR = Path(__file__).with_name("templates")
