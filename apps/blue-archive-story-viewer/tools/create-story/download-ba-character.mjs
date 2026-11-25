@@ -6,7 +6,7 @@ import yaml from "js-yaml";
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, "..", "..");
-const studentsPath = path.join(appRoot, "public", "config", "yaml", "students.yaml");
+export const playerStudentsYamlPath = path.join(appRoot, "public", "config", "yaml", "students.yaml");
 const apiBase = "https://www.gamekee.com";
 const playableEntryId = 49443;
 const npcEntryId = 107619;
@@ -187,9 +187,9 @@ export function searchCharacter(characters, keyword) {
 }
 
 export function readPlayerStudents() {
-  const students = yaml.load(fs.readFileSync(studentsPath, "utf8"));
+  const students = yaml.load(fs.readFileSync(playerStudentsYamlPath, "utf8"));
   if (!Array.isArray(students)) {
-    throw new Error(`${studentsPath} must contain an array`);
+    throw new Error(`${playerStudentsYamlPath} must contain an array`);
   }
   return students;
 }

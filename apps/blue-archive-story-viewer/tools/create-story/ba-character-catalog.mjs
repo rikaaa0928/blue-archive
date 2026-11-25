@@ -1,5 +1,5 @@
 import { presidentVoiceProfile } from './president-voice.mjs';
-import { readPlayerStudents, searchCharacter } from "./download-ba-character.mjs";
+import { playerStudentsYamlPath, readPlayerStudents, searchCharacter } from "./download-ba-character.mjs";
 import { configuredPath, globalTableDirectory, scenarioSchemaPath } from "./local-paths.mjs";
 import crypto from "crypto";
 import fs from "fs";
