@@ -95,6 +95,22 @@ test('guided reanalysis revises the existing voice description', async t => {
   assert.equal(profile.description, 'lower pitch with clear articulation');
 });
 
+test('voice analysis can use dialogue from a script alias for a canonical NPC', async t => {
+  const { options } = fixture(t);
+  const client = { responses: { create: async request => {
+    assert.match(request.input, /そこは立ち入り禁止です/u);
+    assert.doesNotMatch(request.input, /無関係な台詞/u);
+    return { output_text: JSON.stringify({ description: 'clear, deliberate delivery', analysis: '台词用语谨慎。' }) };
+  } } };
+  const profile = await analyzeNpcVoice({ ...options, speaker: '카논' }, {
+    client, contextSpeaker: '카논 안대', story: { content: [
+      { ScriptKr: '#na;카논 안대;test', TextJp: 'そこは立ち入り禁止です。' },
+      { ScriptKr: '#na;別人;test', TextJp: '無関係な台詞' },
+    ] },
+  });
+  assert.equal(profile.sourceSpeaker, '카논');
+});
+
 test('NPC analysis follows the selected voice-script model without changing the Drama3 synthesis model', async t => {
   assert.equal(npcAnalysisModel(' current-input ', 'saved-script-model', {}), 'current-input');
   assert.equal(npcAnalysisModel('', 'saved-script-model', {}), 'saved-script-model');

@@ -1,5 +1,6 @@
 import { runInlineAction } from "../batch-runner.mjs";
 import { saveVoiceVolume } from "./voice-volume.mjs";
+import { listNpcVoices, npcVoiceOptions } from "./npc-voices.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -592,6 +593,10 @@ test('an unknown line mapped to a named NPC uses the same NPC identity', () => {
     assert.equal(aliasOnly.config.lines[0].resolvedSpeaker, '테스트');
     assert.equal(aliasOnly.config.lines[0].resolution, 'anonymous');
     assert.match(aliasOnly.story.content[1].ScriptKr, /;마이;/u);
+    assert.deepEqual(listNpcVoices(workspace.id).map(voice => [voice.characterName, voice.sourceSpeaker]), [
+      ['测试无声角色', '마이'],
+    ]);
+    assert.equal(npcVoiceOptions(workspace.id, '마이').options.speaker, '테스트');
   } finally { fs.rmSync(workspaceDirectory(identity), { recursive: true, force: true }); }
 });
 

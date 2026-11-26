@@ -2054,7 +2054,7 @@ async function main() {
   ) {
     for (const [speaker, characterName] of speakers) {
       const npcLine = voiceLines.find(line => line.speaker === speaker && line.npcSourceSpeaker);
-      const reference = npcLine ? (manifest.references[speaker] = await ensureNpcReference({ speaker: npcLine.npcSourceSpeaker, storyId }, { story, characterName, analysisModel: args.npcAnalysisModel })) : prepareReferenceAudio({
+      const reference = npcLine ? (manifest.references[speaker] = await ensureNpcReference({ speaker: npcLine.npcSourceSpeaker, storyId }, { story, characterName, contextSpeaker: npcLine.sourceSpeaker, analysisModel: args.npcAnalysisModel })) : prepareReferenceAudio({
         args,
         speaker,
         characterName,

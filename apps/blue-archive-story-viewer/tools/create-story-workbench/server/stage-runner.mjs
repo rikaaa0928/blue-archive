@@ -7,7 +7,7 @@ import { voiceScriptProfile, voiceScriptRulesVersion } from "../../create-story/
 import { inferCollectiveSpeakers } from "../../create-story/collective-speaker-inference.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { workspaceNpcAnalysisModel } from './lib/npc-voices.mjs';
+import { automaticNpcSpeakerKeys, countLocalVoiceReferences, workspaceNpcAnalysisModel } from './lib/npc-voices.mjs';
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -534,18 +534,6 @@ async function voiceRegenerate(workspace, params, jobDirectory) {
   };
 }
 
-export function countLocalVoiceReferences(voiceDirectory) {
-  return fs.existsSync(voiceDirectory)
-    ? fs.readdirSync(voiceDirectory, { withFileTypes: true }).filter(entry => {
-      const extension = path.extname(entry.name);
-      if (!entry.isFile() || !/\.(flac|m4a|mp3|ogg|opus|wav)$/iu.test(extension)) return false;
-      if (fs.statSync(path.join(voiceDirectory, entry.name)).size === 0) return false;
-      const transcript = path.join(voiceDirectory, path.basename(entry.name, extension) + ".txt");
-      return fs.existsSync(transcript) && Boolean(fs.readFileSync(transcript, "utf8").trim());
-    }).length
-    : 0;
-}
-
 export async function scanVoiceAvailability(story, {
   skipVoiced = false, aliasFor = () => undefined, characterRows,
 } = {}) {
@@ -755,34 +743,14 @@ function replaceScriptSpeaker(unit, sourceSpeaker, nextSpeaker) {
   );
 }
 
-const unavailableVoiceReasons = new Set([
-  "download-source-missing", "download-source-unsupported", "japanese-voice-missing",
-]);
-
 function namedNpcSpeakers(items) {
-  const npcSpeakers = new Set();
-  const characterRoot = path.join(localFilesRoot, "ba-characters");
-  const collectiveMembers = new Set(items.flatMap(item =>
-    item.resolution?.type === "collective" ? item.resolution.members ?? [] : []));
+  const keys = automaticNpcSpeakerKeys(items);
   for (const item of items) {
-    if (Number.isSafeInteger(item.storyIndex)) continue;
-    const { resolution, stableKey, characterName } = item;
-    if (resolution?.type === "npc") {
-      npcSpeakers.add(stableKey);
-      continue;
+    if (!Number.isSafeInteger(item.storyIndex) && item.resolution?.type === "npc") {
+      keys.add(item.stableKey);
     }
-    // Keep the identity mapping when the scan already established that this
-    // target has no downloadable voice. A newly added local reference wins.
-    const target = item.aliasTarget ?? stableKey;
-    if (resolution?.type !== "character" || resolution.stableKey !== target ||
-        !characterName || resolution.characterName !== characterName ||
-        item.available !== false || !unavailableVoiceReasons.has(item.reason) ||
-        collectiveMembers.has(target)) continue;
-    if (presidentVoiceReference(target, characterRoot) ||
-        countLocalVoiceReferences(path.join(characterRoot, characterName, "语音"))) continue;
-    npcSpeakers.add(target);
   }
-  return npcSpeakers;
+  return keys;
 }
 
 export function prepareProductionVoiceInput(workspace, { requireScript = true } = {}) {

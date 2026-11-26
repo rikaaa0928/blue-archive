@@ -62,7 +62,9 @@ async function generate(voice: any) {
   } catch (cause) { emit('error', cause); }
   finally { working.value = ''; }
 }
-watch([() => props.workspaceId, () => JSON.stringify(props.speakers.map(item => [item.stableKey, item.resolution?.type]))], load, { immediate: true });
+watch([() => props.workspaceId, () => JSON.stringify(props.speakers.map(item => [
+  item.stableKey, item.resolution, item.aliasTarget, item.available, item.reason,
+]))], load, { immediate: true });
 </script>
 
 <style scoped>
