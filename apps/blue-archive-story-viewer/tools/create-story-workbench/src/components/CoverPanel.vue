@@ -8,7 +8,7 @@
       </div>
     </div>
     <p class="stage-description">
-      图片生成已经移到独立的系列封面工作室，由 Gemini 通读整个活动并轮换创作方向。这里仅负责查看、导入和选择当前章节候选，不会自动发布。
+      到系列封面工作室生成单角色二创图。这里可以查看、导入和选择当前章节的封面。
     </p>
     <div class="cover-generator">
       <article v-if="latestRun" :class="['cover-run-summary', latestRun.qaPassed ? 'passed' : 'review']">
@@ -84,7 +84,7 @@ async function revealCover(file) {
   } catch (error) { emit("error", error); }
 }
 function statusLabel(status) { return ({ completed: "自动复检通过", "needs-human-review": "未达到自动复检阈值，保留候选供人工查看", generating: "生成中", planning: "分析中", failed: "失败" })[status] || status; }
-function directionLabel(value) { return ({ dramatic: "夸张剧情封面", lyrical: "抒情封面", "easter-egg": "彩蛋封面", symbolic: "象征性封面" })[value] || value; }
+function directionLabel(value) { return ({ "single-character": "单角色二创封面", dramatic: "夸张剧情封面", lyrical: "抒情封面", "easter-egg": "彩蛋封面", symbolic: "象征性封面" })[value] || value; }
 watch(() => props.workspaceId, load);
 onMounted(load);
 </script>

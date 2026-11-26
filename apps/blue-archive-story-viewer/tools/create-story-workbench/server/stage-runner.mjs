@@ -1505,7 +1505,6 @@ function productionCoverGenerate(workspace, params, jobDirectory) {
     "--image-model", String(params.imageModel || "gemini-3.1-flash-image"),
     "--qa-model", String(params.qaModel || "gemini-3.7-flash"),
     "--resolution", String(params.resolution || "2K"),
-    "--max-attempts", String(params.maxAttempts || 2),
     "--result-json", resultPath,
   ];
   if (fs.existsSync(paths.speakers)) args.push("--speaker-config", paths.speakers);

@@ -8,19 +8,13 @@ import { resolveCharacterImageReferences } from "../../create-story/character-im
 import { createStoryToolsRoot, localFilesRoot, readJson, writeJsonAtomic } from "./lib/utils.mjs";
 import { writeCoverRunnerState } from "./lib/cover-batch-lifecycle.mjs";
 
-function updateBatch(batchPath, progress, result) {
+function updateBatch(batchPath, progress) {
   const batch = readJson(batchPath);
-  const assignmentById = new Map((result?.plan?.items ?? []).map(item => [String(item.storyId), item]));
   writeJsonAtomic(batchPath, {
     ...batch,
-    plan: result?.plan ?? batch.plan ?? null,
     items: batch.items.map(item => String(item.storyId) === String(progress.storyId)
-      ? {
-        ...item,
-        ...progress,
-        assignment: progress.assignment ?? assignmentById.get(String(item.storyId)) ?? item.assignment,
-      }
-      : { ...item, assignment: assignmentById.get(String(item.storyId)) ?? item.assignment }),
+      ? { ...item, ...progress }
+      : item),
   });
 }
 
@@ -90,12 +84,12 @@ async function main() {
       ...params,
       resultJson: path.join(directory, "result.json"),
     }, {
-      onProgress(progress, currentResult) {
-        updateBatch(batchPath, progress, currentResult);
+      onProgress(progress) {
+        updateBatch(batchPath, progress);
       },
     });
     const batch = readJson(batchPath);
-    writeJsonAtomic(batchPath, { ...batch, plan: result.plan, resultPath: path.join(directory, "result.json") });
+    writeJsonAtomic(batchPath, { ...batch, resultPath: path.join(directory, "result.json") });
     if (result.status === "failed") process.exitCode = 2;
     writeCoverRunnerState(directory, result.status, { exitCode: result.status === "failed" ? 2 : 0 });
   } catch (error) {

@@ -6,7 +6,7 @@
         <span class="badge ready">独立工具</span>
       </div>
       <p class="stage-description">
-        Gemini 会先通读所选章节的日文原文，统一规划整组封面的情绪节奏，再按顺序逐章生成。
+        每章选一位戏份较多、已备参考图的角色，生成一张单角色二创封面。
         日文剧情会直接从原始表导出，不依赖字幕、语音、录制或工作区进度；生成结果仍需人工选择。
       </p>
       <form class="series-search cover-series-search" @submit.prevent="resolveSeries">
@@ -41,15 +41,14 @@
         </section>
         <p v-else class="muted cover-character-empty">当前系列尚无已整理的说话人表，生成时仍会从剧情解析基础角色；如需服装版本选择，请先完成相应章节的说话人整理。</p>
         <div class="cover-series-toolbar">
-          <label class="wide">整组创作指导<textarea v-model.trim="form.guidance" rows="2" placeholder="可选：整组封面想强调的基调；逐章方向仍由系列规划器轮换" /></label>
+          <label class="wide">创作指导<textarea v-model.trim="form.guidance" rows="2" placeholder="可选：想强调的角色表情、动作或画面氛围" /></label>
           <label>分辨率<select v-model="form.resolution"><option>1K</option><option>2K</option><option>4K</option></select></label>
-          <label>每章最多尝试<select v-model.number="form.maxAttempts"><option :value="1">1 次</option><option :value="2">2 次</option><option :value="3">3 次</option><option :value="4">4 次</option></select></label>
           <label class="cover-check"><input v-model="form.includeLobby" type="checkbox" /> 补充回忆大厅参考图</label>
         </div>
         <details class="history-box cover-models">
           <summary>模型设置</summary>
           <div>
-            <label>系列规划与单章分析<input v-model.trim="form.analysisModel" /></label>
+            <label>剧情与构图分析<input v-model.trim="form.analysisModel" /></label>
             <label>图片生成<input v-model.trim="form.imageModel" /></label>
             <label>视觉复检<input v-model.trim="form.qaModel" /></label>
           </div>
@@ -106,7 +105,7 @@
           <b>{{ String(item.order).padStart(2, '0') }}</b>
           <div>
             <strong>{{ titleText(item.title) }}</strong>
-            <small>{{ item.storyId }}<template v-if="item.assignment"> · {{ directionLabel(item.assignment.coverDirection) }} · {{ item.assignment.chapterHook }}</template></small>
+            <small>{{ item.storyId }}<template v-if="item.assignment"> · {{ item.assignment.characterName || directionLabel(item.assignment.coverDirection) }} · {{ item.assignment.chapterHook }}</template></small>
           </div>
           <span :class="['batch-item-state', item.status]">{{ item.error || itemLabel(item) }}</span>
         </article>
@@ -142,7 +141,6 @@ const storedImageModel = localStorage.getItem("story-workbench-cover-image-model
 const form = reactive({
   guidance: "",
   resolution: localStorage.getItem("story-workbench-cover-resolution") || "2K",
-  maxAttempts: Number(localStorage.getItem("story-workbench-cover-attempts") || 2),
   includeLobby: false,
   characterVersions: {},
   analysisModel: localStorage.getItem("story-workbench-cover-analysis-model") || "gemini-3.7-flash",
@@ -187,10 +185,9 @@ async function loadBatches() {
   } catch (cause) { error.value = cause.message; }
 }
 async function startBatch() {
-  if (!window.confirm(`将按顺序为 ${selectedIds.value.size} 章调用 Gemini 系列规划、图片生成和视觉复检，可能产生较多费用。确认继续？`)) return;
+  if (!window.confirm(`将按顺序为 ${selectedIds.value.size} 章生成一张封面并进行视觉复检。确认继续？`)) return;
   for (const [key, value] of Object.entries({
     "story-workbench-cover-resolution": form.resolution,
-    "story-workbench-cover-attempts": String(form.maxAttempts),
     "story-workbench-cover-analysis-model": form.analysisModel,
     "story-workbench-cover-image-model": form.imageModel,
     "story-workbench-cover-qa-model": form.qaModel,
