@@ -360,10 +360,12 @@ export function buildJapaneseToSimplifiedProperNounMap(payload) {
   return mappings;
 }
 
-function readJapaneseToSimplifiedProperNounMap() {
-  return buildJapaneseToSimplifiedProperNounMap(
-    JSON.parse(fs.readFileSync(properNounsPath, "utf8")),
-  );
+function readJapaneseToSimplifiedProperNounMap(category) {
+  const payload = JSON.parse(fs.readFileSync(properNounsPath, "utf8"));
+  if (category && Array.isArray(payload?.entries)) {
+    payload.entries = payload.entries.filter(entry => entry?.category === category);
+  }
+  return buildJapaneseToSimplifiedProperNounMap(payload);
 }
 
 function readAggregatedLexiconCache() {
@@ -387,7 +389,7 @@ function cachedGameKeeCharacters() {
 }
 
 // Identity comes from the game table; preferred Chinese names come from
-// students.yaml first, then exact GameKee matches (canonical names, not aliases).
+// students.yaml first, then curated character names and exact GameKee matches.
 export function buildPreferredCharacterNameMap(students, characters, rows = []) {
   const mappings = new Map();
   const japaneseNames = new Set([
@@ -407,6 +409,9 @@ export function buildPreferredCharacterNameMap(students, characters, rows = []) 
     } catch {
       // Ambiguous GameKee identities cannot choose a canonical name safely.
     }
+  }
+  for (const [jp, cn] of readJapaneseToSimplifiedProperNounMap("character")) {
+    mappings.set(jp, cn);
   }
   for (const student of students ?? []) {
     const jp = String(student?.name?.jp ?? "").trim();

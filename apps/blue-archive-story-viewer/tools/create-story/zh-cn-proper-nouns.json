@@ -43,17 +43,24 @@
   },
   "entries": [
     {
-      "traditional": ["小城紗世", "小城小夜"],
-      "japanese": ["小城サヨ"],
-      "simplified": "小城纱世",
+      "traditional": ["小城紗世", "小城纱世", "紗世", "纱世"],
+      "japanese": ["小城サヨ", "サヨ"],
+      "simplified": "小城小夜",
       "category": "character",
       "source": "project-custom",
-      "note": "「小城小夜」为用户补充的民间译名。"
+      "note": "项目正式称呼采用民间译名「小城小夜」。"
     },
     {
-      "traditional": ["紗世"],
-      "japanese": ["サヨ"],
-      "simplified": "纱世",
+      "traditional": ["一臉兇相的舍監隊員"],
+      "japanese": ["怖そうな寮監隊員"],
+      "simplified": "一脸凶相的舍监队员",
+      "category": "character",
+      "source": "project-custom"
+    },
+    {
+      "traditional": ["眼罩少女"],
+      "japanese": ["眼帯の少女"],
+      "simplified": "眼罩少女",
       "category": "character",
       "source": "project-custom"
     },

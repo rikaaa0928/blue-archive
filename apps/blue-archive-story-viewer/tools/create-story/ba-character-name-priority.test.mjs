@@ -39,6 +39,17 @@ test("ambiguous GameKee aliases cannot replace an existing name", () => {
   assert.equal(enrichAndMergeCharacterRows([], [row], [], ambiguous)[0].NameCN, "保留");
 });
 
+test("uses curated character names for the player's real names and story aliases", () => {
+  const rows = ["カノン", "眼帯の少女", "サヨ", "怖そうな寮監隊員", "トリニティ"]
+    .map((NameJP, CharacterName) => ({ CharacterName, NameJP }));
+  const gameKee = [{ name: "紗世", name_alias: "サヨ" }];
+  assert.deepEqual(enrichAndMergeCharacterRows(rows, [], [], gameKee).map(row => row.NameCN), [
+    "卡农", "眼罩少女", "小城小夜", "一脸凶相的舍监队员", undefined,
+  ]);
+  const student = { name: { jp: "サヨ", cn: "手动译名" } };
+  assert.equal(enrichAndMergeCharacterRows(rows, [], [student], gameKee)[2].NameCN, "手动译名");
+});
+
 test('repairs stale Rin names without changing Karin, IDs, source names or manual priority', () => {
   const rows = [
     { CharacterName: 1, NameJP: 'リン', NameCN: '花凛', NameTW: '琳' },
