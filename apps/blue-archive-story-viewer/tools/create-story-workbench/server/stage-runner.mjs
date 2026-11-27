@@ -7,7 +7,7 @@ import { voiceScriptProfile, voiceScriptRulesVersion } from "../../create-story/
 import { inferCollectiveSpeakers } from "../../create-story/collective-speaker-inference.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { automaticNpcSpeakerKeys, countLocalVoiceReferences, workspaceNpcAnalysisModel } from './lib/npc-voices.mjs';
+import { automaticNpcSpeakerKeys, countLocalVoiceReferences, isUnavailableVoiceReason, workspaceNpcAnalysisModel } from './lib/npc-voices.mjs';
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -656,11 +656,11 @@ async function voiceCatalog(workspace) {
   return { stage: "voice-catalog", ...result };
 }
 
-export async function productionSpeakerScan(workspace) {
+export async function productionSpeakerScan(workspace, { scanAvailability = scanVoiceAvailability } = {}) {
   const story = productionInputStory(workspace.id, { includeCn: false, includeScript: false });
   const characterRows = playerCharacterRows();
   const aliasFor = scenarioVoiceAliases(characterRows);
-  const availability = await scanVoiceAvailability(story, { skipVoiced: true, aliasFor, characterRows });
+  const availability = await scanAvailability(story, { skipVoiced: true, aliasFor, characterRows });
   const availabilityByKey = new Map(availability.map(item => [item.stableKey, item]));
   const nameByKey = playerCharacterNameByKey(characterRows);
   const inferences = await inferCollectiveSpeakers(story, {
@@ -713,7 +713,7 @@ export async function productionSpeakerScan(workspace) {
     if (known.has(dialogueSpeaker)) return;
     known.add(dialogueSpeaker);
     const hasResolution = catalog.available === true ||
-      (catalog.aliasTarget && unavailableVoiceReasons.has(catalog.reason));
+      (catalog.aliasTarget && isUnavailableVoiceReason(catalog.reason));
     items.push({
       ...catalog,
       sourceSpeaker: dialogueSpeaker,

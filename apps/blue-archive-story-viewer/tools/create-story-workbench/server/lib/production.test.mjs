@@ -38,7 +38,7 @@ import {
 } from "./production.mjs";
 import { jsonDigest, storyDigest, workspaceDirectory } from "./utils.mjs";
 import { ensureWorkspace } from "./workspaces.mjs";
-import { productionTtsIndices, prepareProductionVoiceInput, productionReferencePrepare, productionTts, scenarioVoiceAliases } from "../stage-runner.mjs";
+import { productionTtsIndices, prepareProductionVoiceInput, productionReferencePrepare, productionSpeakerScan, productionTts, scenarioVoiceAliases } from "../stage-runner.mjs";
 
 const identity = { type: "other", storyId: "999999999902" };
 const candidateIdentity = { type: "other", storyId: "999999999903" };
@@ -598,6 +598,24 @@ test('an unknown line mapped to a named NPC uses the same NPC identity', () => {
     ]);
     assert.equal(npcVoiceOptions(workspace.id, '마이').options.speaker, '테스트');
   } finally { fs.rmSync(workspaceDirectory(identity), { recursive: true, force: true }); }
+});
+
+test('production scan resolves a known alias with no official voice', async t => {
+  const identity = { type: 'other', storyId: '999999999926' };
+  const workspace = ensureWorkspace(identity);
+  t.after(() => fs.rmSync(workspaceDirectory(identity), { recursive: true, force: true }));
+  initializeProduction(workspace.id, { GroupId: Number(identity.storyId), content: [
+    { ScriptKr: '#na;카논 안대;test', TextJp: 'こんにちは。' },
+  ] }, { source: 'test' });
+  const scan = await productionSpeakerScan(workspace, {
+    scanAvailability: async () => [{
+      stableKey: '카논 안대', aliasTarget: '카논', characterName: 'カノン',
+      available: false, reason: 'download-source-missing',
+    }],
+  });
+  assert.equal(scan.automatic, 1);
+  const [item] = getProduction(workspace.id).voice.speakers.items;
+  assert.deepEqual(item.resolution, { type: 'character', stableKey: '카논', characterName: 'カノン' });
 });
 
 test('line-scoped silence does not mute other question-mark speakers', () => {

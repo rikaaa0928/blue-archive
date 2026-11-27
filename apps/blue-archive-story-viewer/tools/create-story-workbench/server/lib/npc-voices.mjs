@@ -22,6 +22,10 @@ const unavailableVoiceReasons = new Set([
   "download-source-missing", "download-source-unsupported", "japanese-voice-missing",
 ]);
 
+export function isUnavailableVoiceReason(reason) {
+  return unavailableVoiceReasons.has(reason);
+}
+
 export function automaticNpcSpeakerKeys(items) {
   const npcSpeakers = new Set();
   const characterRoot = path.join(localFilesRoot, "ba-characters");
@@ -35,7 +39,7 @@ export function automaticNpcSpeakerKeys(items) {
     const target = item.aliasTarget ?? stableKey;
     if (resolution?.type !== "character" || resolution.stableKey !== target ||
         !characterName || resolution.characterName !== characterName ||
-        item.available !== false || !unavailableVoiceReasons.has(item.reason) ||
+        item.available !== false || !isUnavailableVoiceReason(item.reason) ||
         collectiveMembers.has(target)) continue;
     if (presidentVoiceReference(target, characterRoot) ||
         countLocalVoiceReferences(path.join(characterRoot, characterName, "语音"))) continue;
