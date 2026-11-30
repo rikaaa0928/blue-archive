@@ -7,8 +7,38 @@ import test from "node:test";
 import {
   buildPrompt,
   proofreadStoryTextCnWithLlm,
+  translateMissingSpeakerNames,
   validateProofreadBatch,
 } from "./proofread-text-cn-with-llm.mjs";
+
+test("localizes a named speaker once while retaining official names and the script key", async () => {
+  const story = { content: [{ ScriptKr: "#na;불법 경매상;대사" }] };
+  const glossary = { storyCharacters: [
+    { scriptSpeaker: "불법 경매상", nameJp: "違法競売人", nameCn: "" },
+    { scriptSpeaker: "우라라", nameJp: "ウララ", nameCn: "乌拉拉" },
+  ] };
+  let calls = 0;
+  const options = {
+    ai: { responses: { create: async request => {
+      calls++;
+      assert.match(request.input, /違法競売人/u);
+      assert.doesNotMatch(request.input, /ウララ/u);
+      return { output_text: JSON.stringify({ speakers: [
+        { scriptSpeaker: "불법 경매상", nameCn: "非法拍卖人" },
+        { scriptSpeaker: "우라라", nameCn: "错误覆盖" },
+      ] }) };
+    } } },
+    model: "model", mappings: new Map(), jpMappings: new Map(), logger: console,
+  };
+  const units = [{ speaker: "불법 경매상", textJp: "さあ、始めよう。" }, { speaker: "우라라" }];
+  await translateMissingSpeakerNames(story, units, glossary, options);
+  await translateMissingSpeakerNames(story, units, glossary, options);
+  assert.deepEqual({ ...story.speakerNamesCn }, { "불법 경매상": "非法拍卖人" });
+  assert.equal(glossary.storyCharacters[0].nameCn, "非法拍卖人");
+  assert.equal(glossary.storyCharacters[1].nameCn, "乌拉拉");
+  assert.equal(story.content[0].ScriptKr, "#na;불법 경매상;대사");
+  assert.equal(calls, 1);
+});
 
 const batch = [
   {

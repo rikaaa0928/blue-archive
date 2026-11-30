@@ -464,6 +464,9 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
   const currentInputs = {
     base: state.base.digest,
     cn: cn.digest,
+    ...(cn.speakerNamesCn || assemblyManifest?.inputs?.cnSpeakerNames
+      ? { cnSpeakerNames: cn.speakerNamesCn ? jsonDigest(cn.speakerNamesCn) : null }
+      : {}),
     speakers: speakers.digest,
     references: references.digest,
     script: script.digest,
@@ -640,12 +643,14 @@ export function recordCnGeneration(identityOrId, story, result, options = {}) {
     beforeDigest: previous.digest,
     afterDigest: scriptDigest(rows),
     rows,
+    speakerNamesCn: story.speakerNamesCn,
     result,
   };
   const runId = appendRecord(paths.cnRuns, "run-", run);
   writeJsonAtomic(paths.cn, {
     ...previous,
     rows,
+    speakerNamesCn: run.speakerNamesCn,
     digest: run.afterDigest,
     approvedAt: null,
     approvedDigest: null,
@@ -675,6 +680,7 @@ export function approveCn(identityOrId, runId = "", note = "") {
   writeJsonAtomic(paths.cn, {
     ...current,
     rows: selected.rows,
+    speakerNamesCn: selected.speakerNamesCn,
     digest: selected.afterDigest,
     lastRunId: selected.id,
     selectedRunId: selected.id,
@@ -704,6 +710,7 @@ export function revokeCnApproval(identityOrId) {
   writeJsonAtomic(paths.cn, {
     ...current,
     rows: selected.rows,
+    speakerNamesCn: selected.speakerNamesCn,
     digest: selected.afterDigest,
     lastRunId: selected.id,
     selectedRunId: selected.id,
@@ -1100,6 +1107,7 @@ export function buildProductionStory(identityOrId) {
   const cn = readJson(paths.cn);
   const script = readJson(paths.script);
   mergeRowsIntoStory(story, cn.rows, "TextCn");
+  if (cn.speakerNamesCn) story.speakerNamesCn = cn.speakerNamesCn;
   mergeRowsIntoStory(story, script.rows, "TextJpVoice");
   const voiceStory = readJson(paths.ttsOutputStory);
   const voiceManifest = readJson(paths.ttsManifest, { tasks: {} });
@@ -1116,6 +1124,7 @@ export function buildProductionStory(identityOrId) {
   const inputs = {
     base: production.base.digest,
     cn: production.cn.digest,
+    ...(cn.speakerNamesCn ? { cnSpeakerNames: jsonDigest(cn.speakerNamesCn) } : {}),
     speakers: production.voice.speakers.digest,
     references: production.voice.references.digest,
     script: production.voice.script.digest,
@@ -1138,7 +1147,11 @@ export function buildProductionStory(identityOrId) {
 export function productionInputStory(identityOrId, { includeCn = true, includeScript = true } = {}) {
   const paths = ensureProduction(identityOrId);
   const story = structuredClone(readJson(paths.baseStory));
-  if (includeCn) mergeRowsIntoStory(story, readJson(paths.cn).rows, "TextCn");
+  if (includeCn) {
+    const cn = readJson(paths.cn);
+    mergeRowsIntoStory(story, cn.rows, "TextCn");
+    if (cn.speakerNamesCn) story.speakerNamesCn = cn.speakerNamesCn;
+  }
   if (includeScript) mergeRowsIntoStory(story, readJson(paths.script).rows, "TextJpVoice");
   for (const index of silentSpeakerIndices(story, readJson(paths.speakers).items)) {
     story.content[index].VoiceJp = "";

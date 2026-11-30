@@ -269,6 +269,7 @@ export type TranslatedStoryUnit = {
   GroupId: number;
   translator: string;
   content: StoryRawUnit[];
+  speakerNamesCn?: Record<string, string>;
 };
 export interface WinkAnimationObject {
   _pause: boolean;

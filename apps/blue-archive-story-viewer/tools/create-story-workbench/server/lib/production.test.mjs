@@ -252,6 +252,7 @@ test("keeps complete CN candidates switchable and approves the selected run", ()
 
     const first = structuredClone(base);
     first.content[0].TextCn = "候选方案甲。";
+    first.speakerNamesCn = { "테스트": "测试角色" };
     recordCnGeneration(workspace.id, first, {
       model: "model-a",
       netChanges: [{ index: 0, before: "台词。", after: "候选方案甲。" }],
@@ -268,6 +269,7 @@ test("keeps complete CN candidates switchable and approves the selected run", ()
     delete legacyRun.rows;
     fs.writeFileSync(firstRunPath, `${JSON.stringify(legacyRun, null, 2)}\n`);
     assert.equal(getCnRun(workspace.id, firstRunId).rows[0].text, "候选方案甲。");
+    assert.deepEqual(getCnRun(workspace.id, firstRunId).speakerNamesCn, first.speakerNamesCn);
 
     const second = structuredClone(base);
     second.content[0].TextCn = "候选方案乙。";

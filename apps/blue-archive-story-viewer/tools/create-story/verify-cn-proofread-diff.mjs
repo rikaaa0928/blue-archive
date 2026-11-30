@@ -15,7 +15,7 @@ export function verifyCnProofreadDiff(before, after) {
   const violations = [];
   const rootKeys = new Set([...Object.keys(before), ...Object.keys(after)]);
   for (const key of rootKeys) {
-    if (key === "content" || key === "proofreader") continue;
+    if (key === "content" || key === "proofreader" || key === "speakerNamesCn") continue;
     if (!sameJson(before[key], after[key])) {
       violations.push(`top-level field changed: ${key}`);
     }

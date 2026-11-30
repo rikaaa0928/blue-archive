@@ -43,6 +43,21 @@
   },
   "entries": [
     {
+      "traditional": ["三一狂歡節", "聖三一狂歡節", "聖三一謝肉祭"],
+      "japanese": ["トリニティ謝肉祭", "トリニティ[ruby=カーニバル]謝肉祭[/ruby]"],
+      "simplified": "圣三一狂欢节",
+      "category": "event",
+      "source": "project-custom",
+      "note": "日服标注カーニバル，国际服繁中称三一狂歡節；简中沿用项目校名。"
+    },
+    {
+      "traditional": ["違法競賣人", "非法拍賣人"],
+      "japanese": ["違法競売人"],
+      "simplified": "非法拍卖人",
+      "category": "character",
+      "source": "project-custom"
+    },
+    {
       "traditional": ["小城紗世", "小城纱世", "紗世", "纱世"],
       "japanese": ["小城サヨ", "サヨ"],
       "simplified": "小城小夜",

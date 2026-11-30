@@ -266,12 +266,12 @@ export function getCharacterIndex(
  * @param krName
  * @returns 包含speaker,avatar的对象
  */
-export function getCharacterInfo(krName: string) {
+export function getCharacterInfo(krName: string, translatedNameCn?: string) {
   const CharacterName = getCharacterName(krName);
   const characterInfo = playerStore.CharacterNameExcelTable.get(CharacterName);
   if (characterInfo) {
     const avatarUrl = getResourcesUrl("avatar", characterInfo.SmallPortrait);
-    const speaker = getSpeaker(characterInfo);
+    const speaker = getSpeaker(characterInfo, translatedNameCn);
     return {
       speaker,
       avatarUrl,
@@ -318,7 +318,8 @@ export function getSoundUrl(Sound: string) {
  * 在CharacterNameExcelTableItem中获取到speaker信息
  */
 export function getSpeaker(
-  characterInfo: CharacterNameExcelTableItem
+  characterInfo: CharacterNameExcelTableItem,
+  translatedNameCn?: string
 ): Speaker {
   const language = playerStore.language.toUpperCase() as
     | "CN"
@@ -334,7 +335,7 @@ export function getSpeaker(
     };
   } else {
     return {
-      name: characterInfo.NameJP,
+      name: language === "CN" && translatedNameCn ? translatedNameCn : characterInfo.NameJP,
       nickName: characterInfo.NicknameJP,
     };
   }

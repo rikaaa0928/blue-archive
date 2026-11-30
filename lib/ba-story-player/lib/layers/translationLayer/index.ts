@@ -20,7 +20,8 @@ type IStoryRawUnitParserFn = {
     unit: StoryUnit,
     rawUnit: StoryRawUnit,
     parseUnitResult: StoryUnit[],
-    currentIndex: number
+    currentIndex: number,
+    speakerNamesCn: ReadonlyMap<string, string>
   ) => StoryUnit;
 };
 
@@ -71,10 +72,10 @@ const StoryRawUnitParserUnit: IStoryRawUnitParserUnit = {
   },
   na: {
     reg: /#na;([^;\n]+);?([^;\n]+)?;?/i,
-    fn(match: RegExpExecArray, unit: StoryUnit, rawUnit: StoryRawUnit) {
+    fn(match, unit, rawUnit, _parsed, _index, speakerNamesCn) {
       unit.type = "text";
       unit.textAbout.showText.text = utils.generateText(rawUnit);
-      const characterInfo = utils.getCharacterInfo(match[1]);
+      const characterInfo = utils.getCharacterInfo(match[1], speakerNamesCn.get(match[1]));
       if (match[2]) {
         unit.textAbout.showText.speaker = characterInfo?.speaker;
         unit.textAbout.showText.avatarUrl = characterInfo?.avatarUrl;
@@ -226,7 +227,8 @@ const StoryRawUnitParserUnit: IStoryRawUnitParserUnit = {
       unit: StoryUnit,
       rawUnit: StoryRawUnit,
       parseUnitResult: StoryUnit[],
-      currentIndex: number
+      currentIndex: number,
+      speakerNamesCn: ReadonlyMap<string, string>
     ) {
       const playerStore = usePlayerStore();
       const CharacterName = utils.getCharacterName(match[2]);
@@ -237,7 +239,7 @@ const StoryRawUnitParserUnit: IStoryRawUnitParserUnit = {
           "avatar",
           characterInfo?.SmallPortrait
         );
-        const speaker = utils.getSpeaker(characterInfo);
+        const speaker = utils.getSpeaker(characterInfo, speakerNamesCn.get(match[2]));
         //人物有对话
         if (match[4]) {
           unit.type = "text";
@@ -378,6 +380,7 @@ const StoryRawUnitParserUnit: IStoryRawUnitParserUnit = {
  */
 export function translate(rawStory: TranslatedStoryUnit): StoryUnit[] {
   const content = rawStory.content;
+  const speakerNamesCn = new Map(Object.entries(rawStory.speakerNamesCn ?? {}));
   const playerStore = usePlayerStore();
   const parseResult: StoryUnit[] = [];
   for (const [index, rawStoryUnit] of deepCopyObject(content).entries()) {
@@ -477,7 +480,7 @@ export function translate(rawStory: TranslatedStoryUnit): StoryUnit[] {
         if (!match) {
           return undefined;
         }
-        parseConfig.fn(match, unit, rawStoryUnit, parseResult, index);
+        parseConfig.fn(match, unit, rawStoryUnit, parseResult, index, speakerNamesCn);
       });
     });
     if (!unit.characters.some(character => character.highlight)) {
