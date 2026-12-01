@@ -602,22 +602,28 @@ test('an unknown line mapped to a named NPC uses the same NPC identity', () => {
   } finally { fs.rmSync(workspaceDirectory(identity), { recursive: true, force: true }); }
 });
 
-test('production scan resolves a known alias with no official voice', async t => {
+test('production scan resolves missing-voice aliases and defaults empty GameKee entries to NPC', async t => {
   const identity = { type: 'other', storyId: '999999999926' };
   const workspace = ensureWorkspace(identity);
   t.after(() => fs.rmSync(workspaceDirectory(identity), { recursive: true, force: true }));
   initializeProduction(workspace.id, { GroupId: Number(identity.storyId), content: [
     { ScriptKr: '#na;카논 안대;test', TextJp: 'こんにちは。' },
+    { ScriptKr: '#na;와일드헌트 학생 A;test', TextJp: 'はい。' },
   ] }, { source: 'test' });
   const scan = await productionSpeakerScan(workspace, {
     scanAvailability: async () => [{
       stableKey: '카논 안대', aliasTarget: '카논', characterName: 'カノン',
       available: false, reason: 'download-source-missing',
+    }, {
+      stableKey: '와일드헌트 학생 A', characterName: '狂猎学生A',
+      available: false, reason: 'download-source-no-version',
     }],
   });
-  assert.equal(scan.automatic, 1);
-  const [item] = getProduction(workspace.id).voice.speakers.items;
+  assert.equal(scan.automatic, 2);
+  assert.equal(scan.requiresHuman, 0);
+  const [item, npc] = getProduction(workspace.id).voice.speakers.items;
   assert.deepEqual(item.resolution, { type: 'character', stableKey: '카논', characterName: 'カノン' });
+  assert.deepEqual(npc.resolution, { type: 'npc' });
 });
 
 test('line-scoped silence does not mute other question-mark speakers', () => {

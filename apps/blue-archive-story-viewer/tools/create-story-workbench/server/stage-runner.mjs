@@ -604,13 +604,14 @@ export async function scanVoiceAvailability(story, {
       try {
         content = await fetchContentJson(remoteCharacter.content_id);
       } catch (error) {
-        if (error instanceof GameKeeContentUnavailableError ||
+        const noVersions = error instanceof GameKeeContentUnavailableError;
+        if (noVersions ||
             /illustrated-book.*暂不支持/iu.test(String(error.message))) {
           items.push({
             stableKey,
             characterName,
             available: false,
-            reason: "download-source-unsupported",
+            reason: noVersions ? "download-source-no-version" : "download-source-unsupported",
             remoteName: remoteCharacter.name,
             contentId: remoteCharacter.content_id,
           });
@@ -690,11 +691,12 @@ export async function productionSpeakerScan(workspace, { scanAvailability = scan
       available: false,
       reason: "player-character-unresolved",
     };
-    const exceptional = isUnknownScenarioSpeaker(dialogueSpeaker) ||
+    const useNpc = catalog.reason === "download-source-no-version";
+    const exceptional = !useNpc && (isUnknownScenarioSpeaker(dialogueSpeaker) ||
       shouldReviewAsCollectiveScenarioSpeaker(
         dialogueSpeaker,
         catalog.characterName,
-      );
+      ));
     if (exceptional) {
       items.push({
         stableKey: `line:${storyIndex}`,
@@ -714,18 +716,19 @@ export async function productionSpeakerScan(workspace, { scanAvailability = scan
     }
     if (known.has(dialogueSpeaker)) return;
     known.add(dialogueSpeaker);
-    const hasResolution = catalog.available === true ||
+    const hasCharacterResolution = catalog.available === true ||
       (catalog.aliasTarget && isUnavailableVoiceReason(catalog.reason));
+    const resolution = useNpc ? { type: "npc" } : hasCharacterResolution ? {
+      type: "character",
+      stableKey: catalog.aliasTarget ?? dialogueSpeaker,
+      characterName: catalog.characterName,
+    } : null;
     items.push({
       ...catalog,
       sourceSpeaker: dialogueSpeaker,
       storyIndices: [...(storyIndicesBySpeaker.get(dialogueSpeaker) ?? [])],
-      requiresHuman: !hasResolution,
-      resolution: hasResolution ? {
-        type: "character",
-        stableKey: catalog.aliasTarget ?? dialogueSpeaker,
-        characterName: catalog.characterName,
-      } : null,
+      requiresHuman: !resolution,
+      resolution,
     });
   });
   recordSpeakerScan(workspace.id, items, { catalogCheckedAt: nowIso() });
