@@ -22,6 +22,7 @@ import {
 import {
   fetchCharacterList,
   fetchContentJson,
+  GameKeeContentUnavailableError,
   readPlayerStudents,
   searchCharacterWithStudentAliases,
 } from "../../create-story/download-ba-character.mjs";
@@ -603,7 +604,8 @@ export async function scanVoiceAvailability(story, {
       try {
         content = await fetchContentJson(remoteCharacter.content_id);
       } catch (error) {
-        if (/illustrated-book.*暂不支持/iu.test(String(error.message))) {
+        if (error instanceof GameKeeContentUnavailableError ||
+            /illustrated-book.*暂不支持/iu.test(String(error.message))) {
           items.push({
             stableKey,
             characterName,

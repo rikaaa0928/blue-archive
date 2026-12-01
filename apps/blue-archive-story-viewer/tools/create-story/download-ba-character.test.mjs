@@ -4,9 +4,19 @@ import test from "node:test";
 import {
   extractIllustratedBookVoiceLines,
   extractVoiceLines,
+  fetchContentJson,
+  GameKeeContentUnavailableError,
   searchCharacter,
   searchCharacterWithStudentAliases,
 } from "./download-ba-character.mjs";
+
+test("distinguishes a GameKee entry without published versions from a lookup failure", async () => {
+  const empty = async () => ({ code: 0, data: [] });
+  const failed = async () => ({ code: 503, data: null });
+  await assert.rejects(fetchContentJson(674840, { request: empty }), GameKeeContentUnavailableError);
+  await assert.rejects(fetchContentJson(674840, { request: failed }), error =>
+    !(error instanceof GameKeeContentUnavailableError) && /无法获取版本列表/u.test(error.message));
+});
 
 test('Rin resolves independently from Karin and partial suffixes cannot identify characters', () => {
   const karin = { name: '花凛', name_alias: 'カリン,Karin,黑皮女仆' };

@@ -276,16 +276,26 @@ async function downloadFile(sourceUrl, destination) {
   return false;
 }
 
-export async function fetchContentJson(contentId) {
-  const logPayload = await requestJson("/v1/content/logList", {
+export class GameKeeContentUnavailableError extends Error {
+  constructor(contentId) {
+    super(`GameKee 词条暂无可读取的版本 (content_id=${contentId})`);
+    this.name = "GameKeeContentUnavailableError";
+  }
+}
+
+export async function fetchContentJson(contentId, { request = requestJson } = {}) {
+  const logPayload = await request("/v1/content/logList", {
     params: { content_id: contentId, page: 1, size: 1 },
   });
-  if (logPayload?.code !== 0 || !Array.isArray(logPayload.data) || !logPayload.data[0]) {
+  if (logPayload?.code === 0 && Array.isArray(logPayload.data) && logPayload.data.length === 0) {
+    throw new GameKeeContentUnavailableError(contentId);
+  }
+  if (logPayload?.code !== 0 || !Array.isArray(logPayload.data) || !logPayload.data[0]?.id) {
     throw new Error(`无法获取版本列表 (content_id=${contentId})`);
   }
 
   const versionId = logPayload.data[0].id;
-  const detailPayload = await requestJson("/v1/content/versionDetail", {
+  const detailPayload = await request("/v1/content/versionDetail", {
     params: { id: versionId },
   });
   if (detailPayload?.code !== 0 || !detailPayload.data) {
