@@ -61,10 +61,12 @@ export function getNpcVoice(options) {
   const profile = read(identity.profileFile, {});
   const audioPath = profile.reference?.file ? path.join(path.dirname(identity.profileFile), path.basename(profile.reference.file)) : '';
   const audioReady = Boolean(audioPath && fs.existsSync(audioPath) && fs.statSync(audioPath).size > 44);
+  const importedReference = profile.reference?.source === 'imported' &&
+    typeof profile.reference.text === 'string' && Boolean(profile.reference.text.trim());
   return { ...profile, id: identity.id, sourceSpeaker: identity.sourceSpeaker, scope: identity.scope,
     description: profile.description || '', analysis: profile.analysis || '', referenceScript: npcReferenceScript,
-    referenceText: npcReferenceText, audioPath: audioReady ? audioPath : '', audioReady,
-    outdated: audioReady && (profile.description !== profile.reference.description || profile.reference.text !== npcReferenceText),
+    referenceText: importedReference ? profile.reference.text : npcReferenceText, audioPath: audioReady ? audioPath : '', audioReady,
+    outdated: audioReady && !importedReference && (profile.description !== profile.reference.description || profile.reference.text !== npcReferenceText),
   };
 }
 
@@ -176,10 +178,10 @@ export async function ensureNpcReference(options, dependencies = {}) {
   const release = await acquireLock(path.dirname(npcVoiceIdentity(options).profileFile), 'preparing.lock');
   try {
     let profile = getNpcVoice(options);
-    if (!profile.description) profile = await analyzeNpcVoice(options, { ...dependencies, model: npcAnalysisModel(dependencies.analysisModel) });
+    if ((!profile.audioReady || profile.outdated) && !profile.description) profile = await analyzeNpcVoice(options, { ...dependencies, model: npcAnalysisModel(dependencies.analysisModel) });
     if (!profile.audioReady || profile.outdated) profile = await generateNpcReference(options, dependencies);
     return { speaker: `__npc_designed__:${profile.id}`, characterName: `${dependencies.characterName || options.speaker} [NPC-${profile.id}]`,
-      npcVoiceId: profile.id, presetReference: false, audioPath: profile.audioPath, referenceText: npcReferenceText,
+      npcVoiceId: profile.id, presetReference: false, audioPath: profile.audioPath, referenceText: profile.referenceText,
       audioFingerprint: profile.reference.audioFingerprint, totalDuration: profile.reference.duration, clips: [] };
   } finally { release(); }
 }

@@ -70,6 +70,26 @@ test('invalid duration, corrupt audio and concurrent edits do not replace a work
   assert.equal(fs.existsSync(path.join(path.dirname(npcVoiceIdentity(options).profileFile), 'generating.lock')), false);
 });
 
+test('an imported reference keeps its own transcript and is reused across chapters', async t => {
+  const { options, bytes } = fixture(t);
+  const { profileFile } = npcVoiceIdentity(options);
+  const directory = path.dirname(profileFile);
+  const transcript = '次の謎が私を待っています。';
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, 'imported.wav'), bytes);
+  fs.writeFileSync(profileFile, JSON.stringify({ reference: {
+    source: 'imported', file: 'imported.wav', text: transcript, duration: 12,
+    audioFingerprint: 'a'.repeat(64),
+  } }));
+  saveNpcVoice(options, { description: 'clear Japanese delivery' });
+  assert.equal(getNpcVoice(options).outdated, false);
+  const result = await ensureNpcReference({ ...options, storyId: '200005' }, {
+    request: () => assert.fail('the imported reference must not be regenerated'),
+  });
+  assert.equal(result.referenceText, transcript);
+  assert.equal(result.audioPath, path.join(directory, 'imported.wav'));
+});
+
 test('LLM receives contextual evidence and saves an editable brief using Responses', async t => {
   const { options } = fixture(t);
   const client = { responses: { create: async request => {
