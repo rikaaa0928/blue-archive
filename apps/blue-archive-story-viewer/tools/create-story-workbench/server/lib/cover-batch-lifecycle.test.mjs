@@ -51,6 +51,8 @@ test("a stale queued progress snapshot cannot hide a running child or its final 
   assert.equal(running.status, "running");
   assert.ok(running.pid > 0);
   assert.equal(running.items[0].status, "running");
+  const stopped = { ...running, status: "stopped", pid: null };
+  assert.deepEqual(coverBatchLifecycle(stopped, directory), stopped);
   writeCoverRunnerState(directory, "failed", { exitCode: 2 });
   writeJsonAtomic(file, queued);
   const finished = coverBatchLifecycle(readJson(file), directory);

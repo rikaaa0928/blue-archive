@@ -88,12 +88,18 @@
         </div>
         <article v-for="job in globalJobs" :key="`${job.workspaceId}-${job.id}`" class="task-monitor-row">
           <div class="task-copy"><strong>{{ actionLabel(job.action) }}</strong><small>{{ taskScope(job) }} · 已运行 {{ elapsed(job.startedAt) }}</small></div>
-          <span class="badge running">运行中</span>
+          <div class="task-actions">
+            <span class="badge running">{{ job.stopping || stoppingTasks.has(taskKey(job)) ? '正在停止' : '运行中' }}</span>
+            <button v-if="job.canStop" class="ghost small task-stop" :disabled="stoppingTasks.has(taskKey(job))" @click="stopTask(job)">强制停止</button>
+          </div>
           <details><summary>实时日志</summary><pre>{{ job.log || '等待任务输出…' }}</pre></details>
         </article>
         <article v-for="batch in globalBatches" :key="batch.id" class="task-monitor-row">
           <div class="task-copy"><strong>{{ batchActionLabel(batch) }}</strong><small>{{ batch.items?.length || 0 }} 章 · 已运行 {{ elapsed(batch.startedAt) }}</small></div>
-          <span class="badge running">运行中</span>
+          <div class="task-actions">
+            <span class="badge running">{{ batch.stopping || stoppingTasks.has(taskKey(batch)) ? '正在停止' : '运行中' }}</span>
+            <button v-if="batch.canStop" class="ghost small task-stop" :disabled="stoppingTasks.has(taskKey(batch))" @click="stopTask(batch)">强制停止</button>
+          </div>
           <details><summary>批处理日志</summary><pre>{{ batch.log || '等待批处理输出…' }}</pre></details>
         </article>
       </section>
@@ -110,6 +116,7 @@
         v-if="toolMode === 'covers'"
         :initial-query="coverInitialQuery"
         @open-workspace="openCoverWorkspace"
+        @stop="stopTask"
         @error="handleError"
       />
 
@@ -154,6 +161,7 @@
         @close="showSeriesBatch = false"
         @open-workspace="openBatchWorkspace"
         @changed="handleSeriesChanged"
+        @stop="stopTask"
       />
       <VersionManager
         v-if="showVersions && status"
@@ -188,6 +196,7 @@ const status = ref(null);
 const jobs = ref([]);
 const globalJobs = ref([]);
 const globalBatches = ref([]);
+const stoppingTasks = ref(new Set());
 const busy = ref(false);
 const error = ref("");
 const message = ref("");
@@ -305,6 +314,29 @@ function applyRunningTaskSnapshot(payload) {
   globalBatches.value = payload.batches;
 }
 
+function batchEndpoint(batch) {
+  return batch.kind?.endsWith("-series-covers") ? "cover-batches" : "batches";
+}
+
+function taskKey(task) { return `${task.workspaceId ?? task.kind}/${task.id}`; }
+
+async function stopTask(task) {
+  const key = taskKey(task);
+  if (stoppingTasks.value.has(key)) return;
+  const isJob = Boolean(task.workspaceId);
+  const label = isJob ? actionLabel(task.action) : batchActionLabel(task);
+  const scope = isJob ? taskScope(task) : titleText(task.series?.title);
+  if (!window.confirm(`强制停止「${label}」（${scope}）？进行中的步骤会被中断，可能需要重新执行。`)) return;
+  const id = encodeURIComponent(task.id);
+  const endpoint = isJob ? `/api/workspaces/${encodeURIComponent(task.workspaceId)}/jobs/${id}` : `/api/${batchEndpoint(task)}/${id}`;
+  stoppingTasks.value.add(key);
+  try {
+    await api(`${endpoint}/stop`, { method: "POST" });
+    await pollTasks();
+  } catch (cause) { handleError(cause); }
+  finally { stoppingTasks.value.delete(key); }
+}
+
 async function toggleNotifications() {
   if (!notificationSupported || notificationPermission.value === "denied") return;
   if (notificationPermission.value !== "granted") {
@@ -351,12 +383,13 @@ async function notifyFinishedTasks(previousJobs, previousBatches, nextPayload) {
       );
       const job = payload.job;
       if (job.status === "running") continue;
-      const failed = job.status !== "completed";
+      const stopped = job.status === "stopped";
+      const failed = !stopped && job.status !== "completed";
       const scope = taskScope(previous);
       showTaskNotification({
         key: `job-${key}`,
-        title: failed ? "剧情制作任务失败" : "剧情制作任务完成",
-        body: `${actionLabel(job.action)}（${scope}）${failed ? jobStatusLabel(job.status) : "已完成"}`,
+        title: stopped ? "剧情制作任务已停止" : failed ? "剧情制作任务失败" : "剧情制作任务完成",
+        body: `${actionLabel(job.action)}（${scope}）${jobStatusLabel(job.status)}`,
         failed,
       });
     } catch (cause) {
@@ -367,13 +400,13 @@ async function notifyFinishedTasks(previousJobs, previousBatches, nextPayload) {
   for (const previous of previousBatches) {
     if (runningBatchIds.has(previous.id) || notifiedTerminalTasks.has(`batch-${previous.id}`)) continue;
     try {
-      const endpoint = previous.kind === "event-series-covers" ? "cover-batches" : "batches";
+      const endpoint = batchEndpoint(previous);
       const batch = (await api(`/api/${endpoint}/${encodeURIComponent(previous.id)}`)).batch;
       if (batch.status === "running") continue;
       const failed = ["failed", "interrupted"].includes(batch.status);
       showTaskNotification({
         key: `batch-${previous.id}`,
-        title: previous.kind === "event-series-covers"
+        title: batch.status === "stopped" ? `${batchActionLabel(previous)}已停止` : endpoint === "cover-batches"
           ? failed ? "系列封面生成失败" : "系列封面生成完成"
           : failed ? "活动批处理失败" : "活动批处理已停止在人工节点",
         body: `${batch.series?.title?.TextCn || batch.series?.title?.TextJp || batch.series?.id || "活动系列"}：${batchStatusLabel(batch.status)}`,
@@ -534,9 +567,9 @@ function actionLabel(action) { return ({
   "production-record": "生成并验收预览视频",
   "production-cover-generate": "Gemini 分析剧情并生成封面",
 })[action] || action; }
-function jobStatusLabel(status) { return ({ completed: "已完成", failed: "失败", interrupted: "已中断", running: "运行中", queued: "排队中" })[status] || status; }
-function batchStatusLabel(status) { return ({ waiting: "自动步骤已完成，等待人工处理", failed: "执行失败", interrupted: "执行已中断", completed: "已完成" })[status] || status; }
-function batchActionLabel(batch) { return batch.kind === "event-series-covers" ? "系列封面生成" : "活动系列批处理"; }
+function jobStatusLabel(status) { return ({ completed: "已完成", failed: "失败", stopped: "已强制停止", interrupted: "已中断", running: "运行中", queued: "排队中" })[status] || status; }
+function batchStatusLabel(status) { return ({ waiting: "自动步骤已完成，等待人工处理", failed: "执行失败", stopped: "已强制停止", interrupted: "执行已中断", completed: "已完成" })[status] || status; }
+function batchActionLabel(batch) { return batchEndpoint(batch) === "cover-batches" ? "系列封面生成" : batch.series?.type === "main" ? "主线系列批处理" : "活动系列批处理"; }
 function taskScope(job) { const identity = job.workspaceIdentity || {}; return `${identity.type || 'story'} / ${identity.storyId || job.workspaceId}`; }
 function elapsed(startedAt) { if (!startedAt) return "等待启动"; const seconds = Math.max(0, Math.floor((clock.value - Date.parse(startedAt)) / 1000)); return `${Math.floor(seconds / 60)}分${String(seconds % 60).padStart(2, "0")}秒`; }
 function finishedDuration(job) { if (!job.startedAt) return "未启动"; const end = job.finishedAt ? Date.parse(job.finishedAt) : clock.value; const seconds = Math.max(0, Math.floor((end - Date.parse(job.startedAt)) / 1000)); return `耗时 ${Math.floor(seconds / 60)}分${String(seconds % 60).padStart(2, "0")}秒`; }

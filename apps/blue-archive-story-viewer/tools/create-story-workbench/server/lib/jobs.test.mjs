@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { setTimeout } from "node:timers/promises";
 
-import { getJob, listJobs, listRunningJobs } from "./jobs.mjs";
+import { getJob, listJobs, listRunningJobs, startJob, stopJob } from "./jobs.mjs";
 import { ensureWorkspace } from "./workspaces.mjs";
 import { workspaceDirectory, writeJsonAtomic } from "./utils.mjs";
 
@@ -35,4 +36,23 @@ test("damaged historical jobs remain visible without blocking healthy jobs", t =
   });
   assert.equal(listJobs(workspace.id).length, 3);
   assert.deepEqual(listRunningJobs(workspace.id).map(job => job.id), [id]);
+});
+
+test("stopping an owned job persists its terminal state and releases its workspace", async t => {
+  const identity = { type: "other", storyId: `99999997${process.pid}` };
+  const root = workspaceDirectory(identity);
+  assert.equal(fs.existsSync(root), false);
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const workspace = ensureWorkspace(identity);
+  const job = startJob(workspace.id, "test-stop");
+  assert.equal(job.canStop, true);
+  assert.throws(() => stopJob(workspace.id, "unknown-job"), /不由当前工作台管理/u);
+  stopJob(workspace.id, job.id);
+  assert.equal(getJob(workspace.id, job.id).stopping, true);
+  for (let i = 0; i < 100 && listRunningJobs(workspace.id).length; i++) await setTimeout(25);
+  const stopped = getJob(workspace.id, job.id);
+  assert.equal(stopped.status, "stopped");
+  assert.equal(stopped.canStop, false);
+  assert.ok(stopped.finishedAt);
+  assert.deepEqual(listRunningJobs(workspace.id), []);
 });

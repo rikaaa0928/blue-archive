@@ -117,6 +117,7 @@ function runAction(workspace, action, params, batchDirectory) {
     versionId: workspace.activeVersionId,
     action,
     source: "series-batch",
+    batchId: path.basename(batchDirectory),
     status: "running",
     createdAt: nowIso(),
     startedAt: nowIso(),

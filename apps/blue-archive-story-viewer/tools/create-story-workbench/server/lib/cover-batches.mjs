@@ -9,6 +9,7 @@ import { resolveEventSeries, resolveMainSeries } from "./series.mjs";
 import { listWorkspaces } from "./workspaces.mjs";
 import { appRoot, localFilesRoot, nowIso, readJson, safeSegment, writeJsonAtomic } from "./utils.mjs";
 import { coverBatchLifecycle } from "./cover-batch-lifecycle.mjs";
+import { forceStopTask, taskCanStop } from "./task-stop.mjs";
 
 const coverBatchRoot = path.join(localFilesRoot, "create-story", "_cover-batches");
 const coverRoot = path.join(localFilesRoot, "covers");
@@ -37,11 +38,17 @@ function refreshInterrupted(batch) {
 }
 
 export function getCoverBatch(batchId) {
+  const child = activeCoverBatches.get(batchId);
   const batch = refreshInterrupted(coverBatchLifecycle(
-    readJson(payloadPath(batchId)), directory(batchId), activeCoverBatches.get(batchId)?.pid,
+    readJson(payloadPath(batchId)), directory(batchId), child?.pid,
   ));
   const logPath = path.join(directory(batchId), "log.txt");
-  return { ...batch, log: fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "" };
+  return { ...batch, canStop: taskCanStop(child), stopping: Boolean(child?.stopRequested),
+    log: fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "" };
+}
+
+export function stopCoverBatch(batchId) {
+  forceStopTask(activeCoverBatches.get(batchId));
 }
 
 export function listCoverBatches() {
@@ -130,6 +137,7 @@ function launch(batchId) {
   const child = spawn(process.execPath, [runnerPath, batchId], {
     cwd: appRoot,
     env: process.env,
+    detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
   const payload = readJson(payloadPath(batchId));
@@ -140,16 +148,20 @@ function launch(batchId) {
     finishedAt: null,
     pid: child.pid,
   });
-  child.stdout.pipe(logStream);
-  child.stderr.pipe(logStream);
+  child.stdout.pipe(logStream, { end: false });
+  child.stderr.pipe(logStream, { end: false });
+  child.on("error", error => logStream.write(`${error.message}\n`));
   activeCoverBatches.set(batchId, child);
   child.on("close", exitCode => {
+    if (child.stopRequested) logStream.write("\n[工作台] 封面批次已强制停止。\n");
     logStream.end();
     activeCoverBatches.delete(batchId);
     const latest = readJson(payloadPath(batchId));
     writeJsonAtomic(payloadPath(batchId), {
       ...latest,
-      status: exitCode === 0 ? "completed" : "failed",
+      status: child.stopRequested ? "stopped" : exitCode === 0 ? "completed" : "failed",
+      items: child.stopRequested ? latest.items.map(item =>
+        ["preparing", "running"].includes(item.status) ? { ...item, status: "stopped" } : item) : latest.items,
       exitCode,
       pid: null,
       finishedAt: nowIso(),

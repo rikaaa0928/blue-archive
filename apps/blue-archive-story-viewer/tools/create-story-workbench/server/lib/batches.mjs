@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { localFilesRoot, nowIso, readJson, safeSegment, writeJsonAtomic } from "./utils.mjs";
 import { resolveEventSeries, resolveMainSeries } from "./series.mjs";
 import { mutateBatch } from "./batch-state.mjs";
+import { forceStopTask, taskCanStop } from "./task-stop.mjs";
 import { chapterSourceInfo, describeBatchSource, normalizeBatchSourceMode, normalizeChapterSources, patchBatchSources } from "./batch-sources.mjs";
 
 const batchRoot = path.join(localFilesRoot, "create-story", "_batches");
@@ -45,7 +46,9 @@ export function getBatch(batchId) {
     if (!cache.has(key)) cache.set(key, chapterSourceInfo(identity));
     return cache.get(key);
   };
-  return { ...payload, items: payload.items.map(item => ({ ...item, ...describeBatchSource(payload, item, sourceInfo) })),
+  const child = activeBatches.get(batchId);
+  return { ...payload, canStop: taskCanStop(child), stopping: Boolean(child?.stopRequested),
+    items: payload.items.map(item => ({ ...item, ...describeBatchSource(payload, item, sourceInfo) })),
     log: fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "" };
 }
 
@@ -73,6 +76,7 @@ function launch(batchId) {
   const child = spawn(process.execPath, [runnerPath, batchId], {
     cwd: directory,
     env: process.env,
+    detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
   mutateBatch(batchPath(batchId), payload => ({
@@ -80,28 +84,38 @@ function launch(batchId) {
     status: "running",
     pid: child.pid,
     startedAt: nowIso(),
+    stopRequestedAt: null,
     finishedAt: null,
     runCount: Number(payload.runCount ?? 0) + 1,
   }));
-  child.stdout.pipe(logStream);
-  child.stderr.pipe(logStream);
+  child.stdout.pipe(logStream, { end: false });
+  child.stderr.pipe(logStream, { end: false });
+  child.on("error", error => logStream.write(`${error.message}\n`));
   activeBatches.set(batchId, child);
   child.on("close", exitCode => {
+    if (child.stopRequested) logStream.write("\n[工作台] 批次已强制停止。\n");
     logStream.end();
     activeBatches.delete(batchId);
     mutateBatch(batchPath(batchId), latest => {
-      const status = exitCode !== 0 || latest.items.some(item => item.status === "failed")
+      const status = child.stopRequested ? "stopped" : exitCode !== 0 || latest.items.some(item => item.status === "failed")
         ? "failed"
         : latest.items.every(item => item.status === "completed") ? "completed" : "waiting";
       return {
         ...latest,
         status,
+        items: child.stopRequested ? latest.items.map(item => item.status === "running" ? { ...item, status: "stopped" } : item) : latest.items,
         exitCode,
         pid: null,
         finishedAt: nowIso(),
       };
     });
   });
+}
+
+export function stopBatch(batchId) {
+  const child = activeBatches.get(batchId);
+  forceStopTask(child);
+  mutateBatch(batchPath(batchId), current => ({ ...current, stopRequestedAt: nowIso() }));
 }
 
 export function createBatch({ seriesType = "event", query, storyIds, params = {}, mode = "complete" }) {

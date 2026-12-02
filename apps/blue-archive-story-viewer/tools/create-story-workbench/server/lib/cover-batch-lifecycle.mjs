@@ -17,6 +17,7 @@ export function writeCoverRunnerState(directory, status, extra = {}) {
 }
 
 export function coverBatchLifecycle(batch, directory, activePid) {
+  if (batch.status === "stopped") return batch;
   const state = readJson(path.join(directory, "runner.json"), null);
   if (state?.status === "running" && batch.status === "interrupted" &&
       batch.startedAt === state.startedAt) return batch;

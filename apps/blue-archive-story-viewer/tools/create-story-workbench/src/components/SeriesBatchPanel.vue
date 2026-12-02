@@ -88,6 +88,8 @@
         <div class="section-title">
           <div><h3>批次进度</h3><small>第 {{ currentBatch.runCount }} 次推进 · {{ batchMode(currentBatch.mode) }} · {{ batchStatus(currentBatch.status) }}</small></div>
           <div class="batch-resume-actions">
+            <button v-if="currentBatch.canStop" class="ghost small task-stop" @click="emit('stop', currentBatch)">强制停止</button>
+            <span v-else-if="currentBatch.stopping" class="badge running">正在停止</span>
             <button class="primary" :disabled="running" @click="resumeBatch('complete')">继续完成到录制结束</button>
             <button class="ghost" :disabled="running" @click="resumeBatch('review')">再次推进到下一人工节点</button>
           </div>
@@ -132,7 +134,7 @@ const props = defineProps({
   initialQuery: { type: String, default: "" },
   seriesType: { type: String, default: "event" },
 });
-const emit = defineEmits(["close", "open-workspace", "error", "changed"]);
+const emit = defineEmits(["close", "open-workspace", "error", "changed", "stop"]);
 const query = ref(props.initialQuery);
 const series = ref(null);
 const batches = ref([]);
@@ -213,8 +215,8 @@ async function api(url, options = {}) {
   return payload;
 }
 function text(value) { return value?.TextCn || value?.TextJp || value?.TextTw || value?.fallback || "（未命名）"; }
-function batchStatus(value) { return ({ queued: "排队中", running: "执行中", waiting: "等待人工处理", completed: "已完成", failed: "部分失败", interrupted: "已中断" })[value] || value; }
-function itemStatus(value) { return ({ queued: "排队中", running: "执行中", waiting: "等待人工处理", completed: "录制完成", failed: "执行失败" })[value] || value; }
+function batchStatus(value) { return ({ queued: "排队中", running: "执行中", waiting: "等待人工处理", completed: "已完成", failed: "部分失败", stopped: "已强制停止", interrupted: "已中断" })[value] || value; }
+function itemStatus(value) { return ({ queued: "排队中", running: "执行中", waiting: "等待人工处理", completed: "录制完成", failed: "执行失败", stopped: "已停止" })[value] || value; }
 function batchMode(value) { return value === "complete" ? "一键完成" : "推进到人工审核"; }
 function humanGate(gate) { return gate === "production-human" || gate === "production-prerequisites-complete"; }
 

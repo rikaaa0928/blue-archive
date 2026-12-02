@@ -12,10 +12,10 @@ import { spawnSync } from "node:child_process";
 import { buildFrontend } from "./lib/build-frontend.mjs";
 import { ensureLocalSpineResources } from "../../ensure-local-spine-resources.mjs";
 
-import { getJob, listJobs, listRunningJobs, startJob } from "./lib/jobs.mjs";
+import { getJob, listJobs, listRunningJobs, startJob, stopJob } from "./lib/jobs.mjs";
 import { startStoryReimport } from "./lib/story-reimport.mjs";
 import { prerequisiteStageForJob } from "./lib/job-policy.mjs";
-import { createBatch, getBatch, listBatches, listRunningBatches, resumeBatch, updateBatchSources } from "./lib/batches.mjs";
+import { createBatch, getBatch, listBatches, listRunningBatches, resumeBatch, stopBatch, updateBatchSources } from "./lib/batches.mjs";
 import {
   createCoverBatch,
   getCoverBatch,
@@ -23,6 +23,7 @@ import {
   listRunningCoverBatches,
   resolveCoverSeries,
   selectCoverCandidate,
+  stopCoverBatch,
 } from "./lib/cover-batches.mjs";
 import { reconcileWorkspace } from "./lib/reconcile.mjs";
 import {
@@ -373,6 +374,12 @@ async function handleApi(request, response, parsedUrl) {
     sendJson(response, 200, { batch: withLogTail(getCoverBatch(coverBatchMatch[0])) });
     return true;
   }
+  coverBatchMatch = routeMatch(pathname, /^\/api\/cover-batches\/([^/]+)\/stop$/u);
+  if (request.method === "POST" && coverBatchMatch) {
+    stopCoverBatch(coverBatchMatch[0]);
+    sendJson(response, 202, {});
+    return true;
+  }
   if (request.method === "POST" && pathname === "/api/covers/reveal") {
     const body = await readBody(request);
     const name = path.basename(String(body.name ?? ""));
@@ -441,6 +448,12 @@ async function handleApi(request, response, parsedUrl) {
   }
   if (request.method === "PATCH" && batchMatch) {
     sendJson(response, 200, { batch: updateBatchSources(batchMatch[0], await readBody(request)) });
+    return true;
+  }
+  batchMatch = routeMatch(pathname, /^\/api\/batches\/([^/]+)\/stop$/u);
+  if (request.method === "POST" && batchMatch) {
+    stopBatch(batchMatch[0]);
+    sendJson(response, 202, {});
     return true;
   }
   batchMatch = routeMatch(pathname, /^\/api\/batches\/([^/]+)\/resume$/u);
@@ -1222,6 +1235,12 @@ async function handleApi(request, response, parsedUrl) {
   match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/jobs\/([^/]+)$/u);
   if (match && request.method === "GET") {
     sendJson(response, 200, { job: getJob(match[0], match[1]) });
+    return true;
+  }
+  match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/jobs\/([^/]+)\/stop$/u);
+  if (match && request.method === "POST") {
+    stopJob(match[0], match[1]);
+    sendJson(response, 202, {});
     return true;
   }
   return false;

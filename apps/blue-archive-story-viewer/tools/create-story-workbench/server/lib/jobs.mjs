@@ -3,8 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { nowIso, readJson, writeJsonAtomic } from "./utils.mjs";
-import { loadWorkspace } from "./workspaces.mjs";
+import { localFilesRoot, nowIso, readJson, safeSegment, writeJsonAtomic } from "./utils.mjs";
+import { activateVersion, loadWorkspace } from "./workspaces.mjs";
+import { forceStopTask, taskCanStop } from "./task-stop.mjs";
 
 const runnerPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "stage-runner.mjs");
 const activeJobs = new Map();
@@ -39,17 +40,23 @@ function readJob(workspace, jobId) {
       log: `${fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : ""}\n任务状态文件损坏，原文件已保留。${error.message}`,
     };
   }
-  if (payload.status === "running" && !activeJobs.has(`${workspace.id}/${jobId}`)) {
+  const child = activeJobs.get(`${workspace.id}/${jobId}`);
+  if (payload.status === "running" && !child) {
     let alive = false;
     try { process.kill(payload.pid, 0); alive = true; } catch {}
     if (!alive) {
-      payload = { ...payload, status: "interrupted", finishedAt: nowIso() };
+      const batch = payload.batchId && readJson(path.join(localFilesRoot, "create-story", "_batches",
+        safeSegment(payload.batchId, "batch id"), "batch.json"), {});
+      const stopped = batch?.status === "stopped" || (batch?.stopRequestedAt && batch.pid === payload.pid);
+      payload = { ...payload, status: stopped ? "stopped" : "interrupted", finishedAt: nowIso() };
       writeJsonAtomic(jobPayloadPath(workspace, jobId), payload);
     }
   }
   const logPath = path.join(jobDirectory(workspace, jobId), "log.txt");
   return {
     ...payload,
+    canStop: taskCanStop(child),
+    stopping: Boolean(child?.stopRequested),
     params: readJson(path.join(jobDirectory(workspace, jobId), "params.json"), {}),
     log: fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8") : "",
     result: readJson(path.join(jobDirectory(workspace, jobId), "stage-result.json"), null),
@@ -79,6 +86,10 @@ export function getJob(workspaceId, jobId) {
   return readJob(loadWorkspace(workspaceId), jobId);
 }
 
+export function stopJob(workspaceId, jobId) {
+  forceStopTask(activeJobs.get(`${workspaceId}/${jobId}`));
+}
+
 export function startJob(workspaceId, action, params = {}) {
   const workspace = loadWorkspace(workspaceId);
   const running = listJobs(workspace.id).find(job => job.status === "running");
@@ -106,23 +117,36 @@ export function startJob(workspaceId, action, params = {}) {
   const child = spawn(process.execPath, [runnerPath, workspace.id, action, paramsPath, directory], {
     cwd: workspace.paths.root,
     env: process.env,
+    detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
   payload.pid = child.pid;
   writeJsonAtomic(jobPayloadPath(workspace, jobId), payload);
-  child.stdout.pipe(logStream);
-  child.stderr.pipe(logStream);
+  child.stdout.pipe(logStream, { end: false });
+  child.stderr.pipe(logStream, { end: false });
+  child.on("error", error => logStream.write(`${error.message}\n`));
   activeJobs.set(`${workspace.id}/${jobId}`, child);
   child.on("close", exitCode => {
-    logStream.end();
-    activeJobs.delete(`${workspace.id}/${jobId}`);
+    if (child.stopRequested) {
+      logStream.write("\n[工作台] 任务已强制停止。\n");
+      // An interrupted reimport may have switched to a partially migrated version.
+      try {
+        if (action === "production-cn-reimport" && params.sourceVersionId &&
+            !fs.existsSync(path.join(directory, "stage-result.json")) &&
+            loadWorkspace(workspace.id).activeVersionId === payload.versionId) {
+          activateVersion(workspace.id, params.sourceVersionId);
+        }
+      } catch (error) { logStream.write(`[工作台] 恢复字幕换源前的版本失败：${error.message}\n`); }
+    }
     const latest = readJson(jobPayloadPath(workspace, jobId));
     writeJsonAtomic(jobPayloadPath(workspace, jobId), {
       ...latest,
-      status: exitCode === 0 ? "completed" : "failed",
+      status: child.stopRequested ? "stopped" : exitCode === 0 ? "completed" : "failed",
       exitCode,
       finishedAt: nowIso(),
     });
+    logStream.end();
+    activeJobs.delete(`${workspace.id}/${jobId}`);
   });
   return readJob(workspace, jobId);
 }

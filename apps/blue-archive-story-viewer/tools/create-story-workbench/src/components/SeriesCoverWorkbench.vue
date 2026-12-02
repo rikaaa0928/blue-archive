@@ -98,7 +98,11 @@
     <section v-if="currentBatch" class="stage-card batch-progress">
       <div class="section-title">
         <div><h3>系列生成进度</h3><small>{{ batchStatus(currentBatch.status) }} · {{ currentBatch.items.length }} 章</small></div>
-        <button class="ghost small" @click="refreshBatch">刷新</button>
+        <div class="task-actions">
+          <button v-if="currentBatch.canStop" class="ghost small task-stop" @click="emit('stop', currentBatch)">强制停止</button>
+          <span v-else-if="currentBatch.stopping" class="badge running">正在停止</span>
+          <button class="ghost small" @click="refreshBatch">刷新</button>
+        </div>
       </div>
       <div class="batch-items">
         <article v-for="item in currentBatch.items" :key="item.storyId">
@@ -126,7 +130,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 
 const props = defineProps({ initialQuery: { type: String, default: "" } });
-const emit = defineEmits(["open-workspace", "error"]);
+const emit = defineEmits(["open-workspace", "error", "stop"]);
 const query = ref(props.initialQuery);
 const seriesType = ref("event");
 const series = ref(null);
@@ -159,8 +163,8 @@ async function api(url, options = {}) {
 function titleText(title) { return title?.TextCn || title?.TextJp || title?.TextTw || title?.TextKr || title?.TextEn || title?.fallback || "（未命名）"; }
 function coverUrl(storyId, name) { return `/api/covers/${encodeURIComponent(storyId)}/${encodeURIComponent(name)}`; }
 function directionLabel(value) { return ({ dramatic: "夸张剧情", lyrical: "抒情", "easter-egg": "彩蛋", symbolic: "象征" })[value] || value; }
-function batchStatus(value) { return ({ queued: "排队中", running: "执行中", completed: "已完成", failed: "部分失败", interrupted: "已中断" })[value] || value; }
-function itemLabel(item) { return ({ preparing: "正在导出日文剧情", queued: "等待处理", running: "正在生成", completed: item.qaPassed ? `完成 · QA ${item.qaScore}` : `完成 · 待人工检查 ${item.qaScore ?? ''}`, failed: "失败" })[item.status] || item.status; }
+function batchStatus(value) { return ({ queued: "排队中", running: "执行中", completed: "已完成", failed: "部分失败", stopped: "已强制停止", interrupted: "已中断" })[value] || value; }
+function itemLabel(item) { return ({ preparing: "正在导出日文剧情", queued: "等待处理", running: "正在生成", completed: item.qaPassed ? `完成 · QA ${item.qaScore}` : `完成 · 待人工检查 ${item.qaScore ?? ''}`, failed: "失败", stopped: "已停止" })[item.status] || item.status; }
 function toggleChapter(storyId, checked) { const next = new Set(selectedIds.value); if (checked) next.add(storyId); else next.delete(storyId); selectedIds.value = next; }
 function selectAllReady() { selectedIds.value = new Set(readyChapters.value.map(chapter => chapter.storyId)); }
 function clearSelection() { selectedIds.value = new Set(); }
