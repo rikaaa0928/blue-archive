@@ -669,6 +669,12 @@ async function loadSpeakerMap(args, story, collectiveConfig) {
   return speakerMap;
 }
 
+function unitFakePresidentInterference(unit) {
+  return unit?.FakePresidentInterference === false || unit?.PresidentVoiceClear === true
+    ? false
+    : undefined;
+}
+
 function extractVoiceLines(story, speakerMap, collectiveConfig, limit) {
   const lines = [];
   for (let index = 0; index < story.content.length; index++) {
@@ -683,6 +689,7 @@ function extractVoiceLines(story, speakerMap, collectiveConfig, limit) {
     const speakers = parsedSpeakers.speakers;
     const dialogueSpeaker = parsedSpeakers.dialogueSpeaker;
     if (!dialogueSpeaker) continue;
+    const fakePresidentInterference = unitFakePresidentInterference(unit);
 
     const reviewed = collectiveConfig.linesByIndex.get(index);
     if (reviewed?.kind === "collective") {
@@ -695,6 +702,7 @@ function extractVoiceLines(story, speakerMap, collectiveConfig, limit) {
         text,
         textCn: String(unit.TextCn || ""),
         scriptKr: String(unit.ScriptKr || ""),
+        ...(fakePresidentInterference === false ? { fakePresidentInterference: false } : {}),
         members: reviewed.members.map(member => ({
           speaker: member,
           characterName: speakerMap[member] || member,
@@ -719,6 +727,7 @@ function extractVoiceLines(story, speakerMap, collectiveConfig, limit) {
         text,
         textCn: String(unit.TextCn || ""),
         scriptKr: String(unit.ScriptKr || ""),
+        ...(fakePresidentInterference === false ? { fakePresidentInterference: false } : {}),
         extraSpeakers: speakers.filter(candidate => candidate !== speaker),
       });
       continue;
@@ -736,6 +745,7 @@ function extractVoiceLines(story, speakerMap, collectiveConfig, limit) {
       text,
       textCn: String(unit.TextCn || ""),
       scriptKr: String(unit.ScriptKr || ""),
+      ...(fakePresidentInterference === false ? { fakePresidentInterference: false } : {}),
       extraSpeakers: speakers.filter(candidate => candidate !== speaker),
     });
   }
@@ -800,10 +810,13 @@ function taskPublishedText(task, storyUnit) {
 
 function isChangedSincePublish(line, task, storyUnit) {
   const publishedText = taskPublishedText(task, storyUnit);
+  const effectMatches = task?.status !== "COMPLETED" ||
+    Boolean(task?.audioEffectVersion === fakePresidentEffectVersion) === isFakePresident(line);
   return publishedText === null ||
     publishedText !== line.text ||
     String(task?.speaker || "") !== line.speaker ||
-    String(task?.kind || "") !== String(line.kind || "");
+    String(task?.kind || "") !== String(line.kind || "") ||
+    !effectMatches;
 }
 
 function slugify(value) {
@@ -1243,7 +1256,7 @@ export async function createTask(args, line, reference, task) {
     task.speaker === line.speaker &&
     task.referenceId === reference.referenceId
   ) {
-    return {
+    const reused = {
       ...task,
       kind: line.kind,
       resolvedSpeaker: line.resolvedSpeaker,
@@ -1251,6 +1264,9 @@ export async function createTask(args, line, reference, task) {
       generatedText: line.text,
       generatedTextHash,
     };
+    if (line.fakePresidentInterference === false) reused.fakePresidentInterference = false;
+    else delete reused.fakePresidentInterference;
+    return reused;
   }
   if (!reference.referenceId) {
     throw new Error(`Missing referenceId for speaker ${line.speaker}`);
@@ -1280,6 +1296,7 @@ export async function createTask(args, line, reference, task) {
     sourceSpeaker: line.sourceSpeaker,
     resolvedSpeaker: line.resolvedSpeaker,
     characterName: line.characterName,
+    ...(line.fakePresidentInterference === false ? { fakePresidentInterference: false } : {}),
     text: line.text,
     generatedText: line.text,
     synthesisText: zeroTtsRequestText(line.text),
@@ -1315,11 +1332,14 @@ function createGufoTask(args, line, reference, task) {
   if (!args.force && task?.provider === "gufo" && task.generationFingerprint === generationFingerprint && task.taskId) {
     Object.assign(task, { synthesis, text: line.text, generatedText: line.text,
       generatedTextHash: textHash(line.text), synthesisText, synthesisSegments: segments });
+    if (line.fakePresidentInterference === false) task.fakePresidentInterference = false;
+    else delete task.fakePresidentInterference;
     return task;
   }
   return {
     kind: line.kind, index: line.index, speaker: line.speaker, sourceSpeaker: line.sourceSpeaker,
     resolvedSpeaker: line.resolvedSpeaker, characterName: line.characterName,
+    ...(line.fakePresidentInterference === false ? { fakePresidentInterference: false } : {}),
     provider: "gufo", taskId: `gufo-${crypto.randomUUID()}`, status: "PENDING",
     text: line.text, generatedText: line.text, generatedTextHash: textHash(line.text),
     synthesisText, synthesisSegments: segments,
@@ -1507,11 +1527,14 @@ export async function pollSingleTask({ args, task, storyId }) {
   const npcEffectCurrent =
     task.speaker !== npcSpeakerKey ||
     task.audioEffectVersion === npcAudioEffectVersion;
+  const fakePresidentCurrent = isFakePresident(task)
+    ? task.audioEffectVersion === fakePresidentEffectVersion
+    : task.audioEffectVersion !== fakePresidentEffectVersion;
   if (
     task.status === "COMPLETED" &&
     completedAudioExists &&
     npcEffectCurrent &&
-    (!isFakePresident(task) || task.audioEffectVersion === fakePresidentEffectVersion) &&
+    fakePresidentCurrent &&
     !args.force
   ) {
     return { active: 0, failed: false };
@@ -1634,18 +1657,23 @@ async function downloadTaskAudio({ args, task, storyId }) {
       "lines",
       `${String(task.index).padStart(4, "0")}.mp3`,
     );
+  const applyFakeEffect = isFakePresident(task);
+  const hadFakeEffect = task.audioEffectVersion === fakePresidentEffectVersion;
   if (
     !task.audioPath ||
     !fs.existsSync(audioPath) ||
     (task.downloadedTaskId && task.downloadedTaskId !== task.taskId) ||
     (task.speaker === npcSpeakerKey &&
       task.audioEffectVersion !== npcAudioEffectVersion) ||
-    (isFakePresident(task) && task.audioEffectVersion !== fakePresidentEffectVersion) ||
+    (applyFakeEffect ? !hadFakeEffect : hadFakeEffect) ||
     args.force
   ) {
     fs.mkdirSync(path.dirname(audioPath), { recursive: true });
     const sourcePath = `${audioPath}.source.wav`;
-    const reuseSource = isFakePresident(task) && task.audioEffectSourceTaskId === task.taskId && fs.existsSync(sourcePath) && !args.force;
+    const reuseSource = (applyFakeEffect || hadFakeEffect) &&
+      task.audioEffectSourceTaskId === task.taskId &&
+      fs.existsSync(sourcePath) &&
+      !args.force;
     const bytes = reuseSource ? fs.readFileSync(sourcePath) : task.provider === "gufo"
       ? await requestGufoSpeech({ ...task.synthesis, text: taskGeneratedText(task), apiKey: process.env.GUFO_API_KEY || "" })
       : Buffer.from(await (await apiRequest(args, `/tasks/${task.taskId}/download`)).arrayBuffer());
@@ -1653,7 +1681,7 @@ async function downloadTaskAudio({ args, task, storyId }) {
     const temporaryAudioPath = `${audioPath}.${task.taskId}.part.mp3`;
     try {
       fs.writeFileSync(rawAudioPath, bytes);
-      if (isFakePresident(task)) {
+      if (applyFakeEffect) {
         const sourceTemporary = `${sourcePath}.${task.taskId}.part.wav`;
         try {
           childProcess.execFileSync("ffmpeg", ["-v", "error", "-y", "-i", rawAudioPath, "-c:a", "pcm_s16le", sourceTemporary]);
@@ -1672,8 +1700,8 @@ async function downloadTaskAudio({ args, task, storyId }) {
         task.audioEffectSeed = effect.seed;
         task.audioEffectParameters = effect.parameters;
       } else {
-        if (task.provider === "gufo") {
-          childProcess.execFileSync("ffmpeg", ["-v", "error", "-y", "-i", rawAudioPath, "-c:a", "libmp3lame", temporaryAudioPath]);
+        if (task.provider === "gufo" || reuseSource) {
+          childProcess.execFileSync("ffmpeg", ["-v", "error", "-y", "-i", rawAudioPath, "-c:a", "libmp3lame", "-b:a", "192k", temporaryAudioPath]);
         } else fs.renameSync(rawAudioPath, temporaryAudioPath);
         delete task.audioEffectVersion;
         delete task.audioEffectSeed;
@@ -1681,7 +1709,7 @@ async function downloadTaskAudio({ args, task, storyId }) {
       }
       fs.renameSync(temporaryAudioPath, audioPath);
       task.audioSourceRevision = crypto.randomUUID();
-      if (isFakePresident(task)) task.needsPublish = true;
+      if (applyFakeEffect || hadFakeEffect) task.needsPublish = true;
     } finally {
       fs.rmSync(rawAudioPath, { force: true });
       fs.rmSync(temporaryAudioPath, { force: true });

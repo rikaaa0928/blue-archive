@@ -75,5 +75,19 @@ test('GUFO download applies fake effect once, retains clean source, and reproces
     const real = { ...task, taskId: 'real', index: 4, speaker: '총학생회장', status: 'PENDING', audioPath: '' };
     await pollSingleTask({ args, task: real, storyId: 'fixture' });
     assert.equal(real.audioEffectVersion, undefined); assert.equal(requests, 2);
+
+    // Per-line FakePresidentInterference=false clears interference from retained clean source without extra API call.
+    task.fakePresidentInterference = false;
+    await pollSingleTask({ args, task, storyId: 'fixture' });
+    assert.equal(requests, 2);
+    assert.equal(task.audioEffectVersion, undefined);
+    assert.equal(isFakePresident(task), false);
+    assert.notDeepEqual(fs.readFileSync(task.audioPath), bytes);
+
+    // Re-enabling interference restores the deterministic glitched version from source.wav.
+    delete task.fakePresidentInterference;
+    await pollSingleTask({ args, task, storyId: 'fixture' });
+    assert.equal(requests, 2);
+    assert.equal(task.audioEffectVersion, fakePresidentEffectVersion);
   } finally { globalThis.fetch = fetchBefore; fs.rmSync(root, { recursive: true, force: true }); }
 });

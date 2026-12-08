@@ -811,7 +811,28 @@
           "TextEn": "Sensei finds Airi. It turns out her disappearance has nothing to do with Frederica Semla. Rather, she worries that she's too ordinary and doesn't belong. Just as Sensei is about to offer comfort and advice, they receive word from the Tea Party that three of their students have been detained.",
           "TextTw": "老師找到了愛莉，並得知愛莉感到挫折的真正原因並不是因為「Frederica Semla」，而是認為自己太平凡，和大家格格不入。正當老師準備安慰愛莉並提供意見時，從茶會那裡傳來了消息，說有三名學生被關在拘留所裡。"
         },
-        "previous": 10034050
+        "previous": 10034050,
+        "next": 10034070
+      },
+      {
+        "title": {
+          "TextJp": "ひとつの青春物語",
+          "TextCn": "青春物语",
+          "TextKr": "한 편의 청춘 만화",
+          "TextTh": "การ์ตูนวัยรุ่นหนึ่งตอน",
+          "TextEn": "Straight Out of a Youth Manga",
+          "TextTw": "青春物語"
+        },
+        "story_id": 10034070,
+        "abstract": {
+          "TextJp": "ヨシミ、ナツ、カズサが拘束された留置場に到着した先生とアイリ。3人はアイリに、なんとか手に入れたセムラの一切れを渡す。感動的な再会の中、アイリは悩みを打ち明ける事に。一方、先生からスイーツ部の話を聞いたツムギは、そんな青春の物語に感銘を受け、自身が作った曲を先生に渡すのであった。",
+          "TextCn": "当爱莉和老师抵达时，被关在拘留所里的喜美、夏和和纱便把辛苦准备的一小块「Frederica Semla」送给爱莉。目赌这青春的一幕而被深深感动的䌷，把自己创作的曲子交给了老师。",
+          "TextKr": "유치장에 갇힌 요시미, 나츠, 카즈사는 아이리와 선생님이 도착하자, 고생 끝에 마련한 셈라 조각을 아이리에게 선물한다. 이 장면을 목격한 츠무기는 청춘의 모습에 감명받아 선생님께 자신이 작곡한 곡을 전달한다.",
+          "TextTh": "ทันทีที่ไอริและคุณครูมาถึง โยชิมิ นัตสึ และคาซึสะที่ถูกคุมขังอยู่ก็ยื่นขนม เซมล่าที่หามาให้เป็นของขวัญกับไอริ ได้เห็นอย่างนั้นสึมุกิก็ประทับใจกับ\nมิตรภาพของวัยรุ่น จึงมอบเพลงที่เธอแต่งเองให้กับคุณครู",
+          "TextEn": "When Airi and Sensei arrive, Yoshimi, Natsu, and Kazusa present Airi with a piece of their hard-earned semla. Tsumugi, witnessing the scene, is moved and gives Sensei a song she wrote.",
+          "TextTw": "當愛莉和老師抵達時，被關在拘留所裡的喜美、夏和千紗便把辛苦準備的一小塊「Frederica Semla」送給愛莉。目賭這青春的一幕而被深深感動的紬，把自己創作的曲子交給了老師。"
+        },
+        "previous": 10034060
       }
     ]
   }

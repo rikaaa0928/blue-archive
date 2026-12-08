@@ -105,7 +105,11 @@ export function validateStoryIdentity({ type, storyId, directoryId = "" }) {
   if (!supportedStoryTypes.has(normalizedType)) {
     throw new Error(`Unsupported story type: ${type}`);
   }
-  if (!/^\d+$/u.test(normalizedStoryId)) {
+  if (normalizedType === "other") {
+    if (!/^[A-Za-z0-9._-]+$/u.test(normalizedStoryId) || normalizedStoryId === "." || normalizedStoryId === "..") {
+      throw new Error("other storyId must contain only safe filename characters ([A-Za-z0-9._-]+)");
+    }
+  } else if (!/^\d+$/u.test(normalizedStoryId)) {
     throw new Error("storyId must contain digits only");
   }
   const nested = !flatStoryTypes.has(normalizedType);

@@ -1446,7 +1446,135 @@
         "story_id": 201010,
         "abstract": {
           "TextJp": ""
-        }
+        },
+        "next": 201020
+      },
+      {
+        "title": {
+          "TextJp": "首席行政官の休日（２）",
+          "TextCn": "首席行政官的假日（２）",
+          "TextTw": "首席行政官的假日（２）",
+          "TextKr": "수석행정관의 휴일 2",
+          "TextEn": "The Chief Officer's Day Off 2",
+          "TextTh": "วันหยุดของหัวหน้าฝ่ายบริหาร 2"
+        },
+        "story_id": 201020,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 201010,
+        "next": 201030
+      },
+      {
+        "title": {
+          "TextJp": "クイーンズ・ギャンビット",
+          "TextCn": "后翼弃兵",
+          "TextTw": "后翼棄兵",
+          "TextKr": "퀸즈 갬빗",
+          "TextEn": "The Queen's Gambit",
+          "TextTh": "ควีนส์แกมบิต"
+        },
+        "story_id": 201030,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 201020,
+        "next": 201040
+      },
+      {
+        "title": {
+          "TextJp": "空色の懐かしさ",
+          "TextCn": "天蓝色的思念",
+          "TextTw": "天藍色的思念",
+          "TextKr": "하늘빛 그리움",
+          "TextEn": "Sky-Blue Tinted Nostalgia",
+          "TextTh": "ความคิดถึงสีท้องฟ้า"
+        },
+        "story_id": 201040,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 201030,
+        "next": 201050
+      },
+      {
+        "title": {
+          "TextJp": "記憶の誤り",
+          "TextCn": "记忆的谬误",
+          "TextTw": "記憶的謬誤",
+          "TextKr": "기억의 오류",
+          "TextEn": "Error in Memory",
+          "TextTh": "ข้อผิดพลาดของความทรงจำ"
+        },
+        "story_id": 201050,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 201040,
+        "next": 201060
+      },
+      {
+        "title": {
+          "TextJp": "超人の帰還",
+          "TextCn": "超人的回归",
+          "TextTw": "超人的回歸",
+          "TextKr": "초인의 귀환",
+          "TextEn": "Return of the Superhuman",
+          "TextTh": "การกลับมาของยอดคน"
+        },
+        "story_id": 201060,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 201050,
+        "next": 201070
+      },
+      {
+        "title": {
+          "TextJp": "ペアリング",
+          "TextCn": "配对",
+          "TextTw": "配對",
+          "TextKr": "페어링",
+          "TextEn": "Pairing",
+          "TextTh": "แพริ่ง"
+        },
+        "story_id": 201070,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 201060,
+        "next": 201080
+      },
+      {
+        "title": {
+          "TextJp": "虚像と推論",
+          "TextCn": "虚像与推论",
+          "TextTw": "虛像與推論",
+          "TextKr": "허상과 추론",
+          "TextEn": "Illusions and Inferences",
+          "TextTh": "ภาพลวงตาและข้อสันนิษฐาน"
+        },
+        "story_id": 201080,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 201070,
+        "next": 201100
+      },
+      {
+        "title": {
+          "TextJp": "[ruby=ペルソナ]仮面[/ruby]舞踏会",
+          "TextCn": "[ruby=Persona]假面[/ruby]舞会",
+          "TextTw": "[ruby=Persona]假面[/ruby]舞會",
+          "TextKr": "[ruby=페르소나]가면[/ruby]무도회",
+          "TextEn": "Masquerade",
+          "TextTh": "งานเต้นรำสวมหน้ากาก"
+        },
+        "story_id": 201100,
+        "abstract": {
+          "TextJp": ""
+        },
+        "previous": 201080
       }
     ]
   }

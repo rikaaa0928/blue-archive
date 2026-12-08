@@ -189,7 +189,93 @@ async function rawImport(workspace, params, jobDirectory) {
   });
 }
 
-export async function productionPrepare(workspace, params, jobDirectory) {
+function normalizeCustomBaseStory(rawStory, workspace) {
+  if (!rawStory || !Array.isArray(rawStory.content) || rawStory.content.length === 0) {
+    throw new Error("Custom story JSON must contain a non-empty content[] array");
+  }
+  const fallbackGroupId = Number(rawStory.GroupId) || (/^\d+$/u.test(workspace.identity.storyId) ? Number(workspace.identity.storyId) : 990001);
+  return {
+    ...rawStory,
+    GroupId: fallbackGroupId,
+    customStory: true,
+    content: rawStory.content.map((unit, index) => {
+      if (!unit || typeof unit !== "object") {
+        throw new Error(`Custom story row ${index} must be an object`);
+      }
+      return {
+        GroupId: unit.GroupId ?? fallbackGroupId,
+        SelectionGroup: unit.SelectionGroup ?? 0,
+        BGMId: unit.BGMId ?? 0,
+        Sound: unit.Sound ?? "",
+        Transition: unit.Transition ?? 0,
+        BGName: unit.BGName ?? 0,
+        BGEffect: unit.BGEffect ?? 0,
+        PopupFileName: unit.PopupFileName ?? "",
+        ScriptKr: unit.ScriptKr ?? "",
+        TextJp: unit.TextJp ?? "",
+        VoiceJp: unit.VoiceJp ?? "",
+        ...unit,
+      };
+    }),
+  };
+}
+
+function resolveCustomBaseStoryInput(workspace, params = {}) {
+  if (params.story && typeof params.story === "object") {
+    return { story: normalizeCustomBaseStory(params.story, workspace), sourcePath: null };
+  }
+  const explicitPath = params.customStoryPath ? path.resolve(String(params.customStoryPath)) : "";
+  if (explicitPath) {
+    if (!fs.existsSync(explicitPath)) throw new Error(`Custom story file does not exist: ${explicitPath}`);
+    return { story: normalizeCustomBaseStory(readJson(explicitPath), workspace), sourcePath: explicitPath };
+  }
+  const workspaceCustomPath = path.join(workspace.paths.root, "custom-base-story.json");
+  if (fs.existsSync(workspaceCustomPath)) {
+    return { story: normalizeCustomBaseStory(readJson(workspaceCustomPath), workspace), sourcePath: workspaceCustomPath };
+  }
+  return null;
+}
+
+export async function productionPrepare(workspace, params = {}, jobDirectory) {
+  const customInput = resolveCustomBaseStoryInput(workspace, params);
+  if (customInput) {
+    const story = customInput.story;
+    story.sourceMode = "custom";
+    const completion = inspectExistingTrackCompletion(story);
+    const approveCnBaseline = params.approveCnBaseline !== undefined
+      ? Boolean(params.approveCnBaseline)
+      : completion.cnComplete;
+    const approveVoiceScriptBaseline = params.approveVoiceScriptBaseline !== undefined
+      ? Boolean(params.approveVoiceScriptBaseline)
+      : completion.voiceScriptComplete;
+    initializeProduction(workspace.id, story, {
+      preparedAt: nowIso(),
+      source: "custom-story",
+      sourceMode: "custom",
+      customStoryPath: customInput.sourcePath,
+      baseline: {
+        compatible: true,
+        adopted: false,
+        customStory: true,
+        matchedRows: story.content.length,
+        cnComplete: completion.cnComplete,
+        missingCnIndices: completion.missingCnIndices,
+        voiceScriptComplete: completion.voiceScriptComplete,
+        voiceTargetIndices: completion.voiceTargetIndices,
+        missingVoiceScriptIndices: completion.missingVoiceScriptIndices,
+        preservedVoiceIndices: completion.preservedVoiceIndices,
+      },
+    }, {
+      approveCnBaseline,
+      approveVoiceScriptBaseline,
+    });
+    return {
+      stage: "production-prepare",
+      customStory: true,
+      rows: story.content.length,
+      baseStoryPath: productionPaths(workspace.id).baseStory,
+    };
+  }
   const version = getActiveVersion(workspace.id);
   const freshImport = version.freshImport === true;
   const output = temporaryStoryPath(jobDirectory, "production-base-import");

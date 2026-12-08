@@ -480,6 +480,9 @@ async function handleApi(request, response, parsedUrl) {
   if (request.method === "POST" && pathname === "/api/workspaces") {
     const body = await readBody(request);
     const workspace = ensureWorkspace(body);
+    if (body.story && typeof body.story === "object") {
+      writeJsonAtomic(path.join(workspace.paths.root, "custom-base-story.json"), body.story);
+    }
     sendJson(response, 201, { workspace, status: reconcileWorkspace(workspace.id) });
     return true;
   }
@@ -1128,7 +1131,12 @@ async function handleApi(request, response, parsedUrl) {
     if (action.startsWith("production-")) {
       if (action === "production-prepare") {
         const status = reconcileWorkspace(match[0]);
-        if (!status.tables.ready) {
+        const isCustomPrepare = Boolean(
+          body.params?.story ||
+          body.params?.customStoryPath ||
+          fs.existsSync(path.join(loadWorkspace(match[0]).paths.root, "custom-base-story.json"))
+        );
+        if (!status.tables.ready && !isCustomPrepare) {
           throw new Error("Story source tables are not ready; run environment setup first");
         }
         if (hasProduction(match[0])) {

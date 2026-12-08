@@ -4,7 +4,10 @@ import { presidentVoiceProfile } from './president-voice.mjs';
 
 export const fakePresidentEffectVersion = 'fake-president-electric-v3';
 const burstProbability = 0.8;
-export const isFakePresident = task => Boolean(presidentVoiceProfile(task.speaker)?.fake);
+export const isFakePresident = task =>
+  Boolean(presidentVoiceProfile(task?.speaker)?.fake) &&
+  task?.fakePresidentInterference !== false &&
+  task?.presidentVoiceClear !== true;
 
 export function processFakePresidentPcm(samples, sampleRate, seed) {
   const output = Float32Array.from(samples);

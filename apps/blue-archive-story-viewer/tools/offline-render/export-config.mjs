@@ -3,16 +3,30 @@ import path from 'node:path';
 import { validateRecordingSelections } from '../create-story/recording-selections.mjs';
 
 export function loadExportConfig(flags, appRoot) {
-  if (!flags['story-file'] || !flags['story-path']) throw new Error('--story-file and --story-path are required');
+  if (!flags['story-file']) throw new Error('--story-file is required');
   const source = path.resolve(String(flags['story-file']));
   const story = JSON.parse(fs.readFileSync(source, 'utf8'));
   if (!Array.isArray(story.content) || !story.content.length) throw new Error('Recording story has no content');
+  const storyPath = String(
+    flags['story-path'] ||
+    story.customStoryPath ||
+    `otherStory/${path.basename(source, path.extname(source))}`,
+  );
   const subtitle = String(flags.subtitle || 'cn');
   if (!['cn', 'en'].includes(subtitle)) throw new Error('Canvas recording subtitles must be cn or en');
   const file = flags['selections-file'] ? path.resolve(String(flags['selections-file'])) : path.join(appRoot, 'tools/create-story/recording-preselections.json');
-  const selections = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8'))[String(flags['story-path'])] || [] : [];
+  const selectionsFromFile = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8'))[storyPath] : undefined;
+  const embeddedSelections = Array.isArray(story.recordSelections)
+    ? story.recordSelections
+    : story.recordSelections && typeof story.recordSelections === 'object'
+    ? Object.entries(story.recordSelections).map(([storyIndex, selectionGroup]) => ({
+        storyIndex: Number(storyIndex),
+        selectionGroup: Number(selectionGroup),
+      }))
+    : undefined;
+  const selections = selectionsFromFile ?? embeddedSelections ?? [];
   validateRecordingSelections(story.content, selections);
-  return { source, story, subtitle, language: subtitle === 'en' ? 'En' : 'Cn',
+  return { source, story, storyPath, subtitle, language: subtitle === 'en' ? 'En' : 'Cn',
     recordSelections: Object.fromEntries(selections.map(item => [item.storyIndex, item.selectionGroup])),
     maxSeconds: Number(flags['max-seconds'] || 7200),
   };

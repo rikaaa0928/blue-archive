@@ -92,6 +92,10 @@ for arg in "$@"; do
   esac
 done
 
+if [ "$STORY_PATH_SET" = "false" ] && [ -n "$STORY_FILE" ]; then
+  STORY_PATH="otherStory/$(basename "$STORY_FILE" .json)"
+fi
+
 # Fail before builds, browser startup, or output cleanup. Recording is read-only
 # with respect to route selection; configure defaults in a separate step.
 echo "Validating recording defaults for $STORY_PATH..."

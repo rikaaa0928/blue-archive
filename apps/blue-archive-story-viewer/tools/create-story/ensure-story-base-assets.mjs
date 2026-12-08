@@ -362,7 +362,7 @@ export function scanStoryBaseAssets(story, { tables = loadPlayerTablesMap() } = 
     }
 
     const sound = String(unit.Sound || "").trim();
-    if (sound) {
+    if (sound && !/^fade\d/iu.test(sound)) {
       const relPath = `Audio/Sound/${sound}.wav`;
       addAsset({
         key: `sound:${sound}`,

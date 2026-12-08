@@ -164,6 +164,8 @@ export interface StoryRawUnit {
   TextEn?: string;
   VoiceJp: string;
   VoiceJpGainDb?: number;
+  FakePresidentInterference?: boolean;
+  PresidentVoiceClear?: boolean;
 }
 export type StoryType =
   | "title"

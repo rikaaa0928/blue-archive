@@ -23,3 +23,20 @@ test('canvas accepts popup images but rejects embedded video before rendering', 
   assert.doesNotThrow(() => validateCanvasStory({content:[{PopupFileName:'popup04',ScriptKr:'#wait;2000'}]}));
   assert.throws(() => validateCanvasStory({content:[{}, {ScriptKr:'#video;Scenario/Main/movie;Scenario/Main/audio'}]}), /剧情行 2/);
 });
+
+test('custom story file works without --story-path', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'canvas-custom-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const storyFile = path.join(root, 'part2-finale.json');
+  fs.writeFileSync(storyFile, JSON.stringify({
+    recordSelections: { 1: 2 },
+    content: [
+      { ScriptKr: '#title;test', TextCn: '#title;测试' },
+      { ScriptKr: '[ns1]A\n[ns2]B', TextCn: '[ns1]甲\n[ns2]乙' },
+    ],
+  }));
+
+  const config = loadExportConfig({ 'story-file': storyFile, subtitle: 'cn' }, root);
+  assert.equal(config.storyPath, 'otherStory/part2-finale');
+  assert.deepEqual(config.recordSelections, { 1: 2 });
+});
