@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { configuredPath } from './local-paths.mjs';
 import { createResponsesClient, responseText, generateStructuredResponse } from './responses-client.mjs';
 import { requestGufoSpeech } from './gufo-api-client.mjs';
+import { assertReferenceDuration, getAudioDuration, maxReferenceDuration } from './reference-audio.mjs';
 import { parseScenarioScriptSpeakers } from './scenario-script-speakers.mjs';
 
 // One short, language-matched audition for every designed voice. Most of the
@@ -157,8 +158,8 @@ export async function generateNpcReference(options, { request = requestGufoSpeec
     const input = `<|speaker:0|>[${description}]${npcReferenceScript}`;
     const bytes = await request({ baseUrl, apiKey, model, voice: 'default', text: input, temperature: 1.0, topP: 0.9, topK: 30, seed });
     fs.writeFileSync(audioPath, bytes);
-    const duration = probe ? await probe(audioPath) : Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', audioPath], { encoding: 'utf8' }).trim());
-    if (!(duration >= 8 && duration <= 30)) throw new Error(`参考音时长 ${duration.toFixed(2)} 秒，不在 8–30 秒范围；请调整语速描述后重试`);
+    const duration = probe ? await probe(audioPath) : getAudioDuration(audioPath);
+    if (!(duration >= 8 && duration <= maxReferenceDuration)) throw new Error(`参考音时长 ${duration.toFixed(2)} 秒，不在 8–${maxReferenceDuration} 秒范围；请调整语速描述后重试`);
     execFileSync('ffmpeg', ['-v', 'error', '-xerror', '-i', audioPath, '-f', 'null', '-']);
     const current = read(identity.profileFile, {});
     if (current.description !== description || npcVoiceIdentity(options).id !== identity.id) throw new Error('生成期间音色方案已修改，本次音频未应用，请重新生成');
@@ -182,6 +183,7 @@ export async function ensureNpcReference(options, dependencies = {}) {
     if (!profile.audioReady || profile.outdated) profile = await generateNpcReference(options, dependencies);
     return { speaker: `__npc_designed__:${profile.id}`, characterName: `${dependencies.characterName || options.speaker} [NPC-${profile.id}]`,
       npcVoiceId: profile.id, presetReference: false, audioPath: profile.audioPath, referenceText: profile.referenceText,
-      audioFingerprint: profile.reference.audioFingerprint, totalDuration: profile.reference.duration, clips: [] };
+      audioFingerprint: profile.reference.audioFingerprint,
+      totalDuration: assertReferenceDuration(getAudioDuration(profile.audioPath)), clips: [] };
   } finally { release(); }
 }

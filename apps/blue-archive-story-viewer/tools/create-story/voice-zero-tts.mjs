@@ -1,4 +1,7 @@
-import { concatenateAudio, defaultReferenceGap } from "./reference-audio.mjs";
+import {
+  assertReferenceDuration, concatenateAudio, defaultReferenceGap, getAudioDuration,
+  maxReferenceDuration, referenceDuration,
+} from "./reference-audio.mjs";
 import { presidentVoiceReference } from './president-voice.mjs';
 import { isFakePresident, fakePresidentEffectVersion, applyFakePresidentAudio } from './fake-president-audio.mjs';
 import { splitGufoTtsLines } from "./gufo-text-segments.mjs";
@@ -25,7 +28,7 @@ import {
   anonymousNpcPresetVoice,
   effectiveStoryTtsText,
 } from "./shared-config.mjs";
-import { getCharacterVoice, requireCharacterVoice, saveCharacterVoice, withCharacterVoiceLock } from "./character-voices.mjs";
+import { characterVoiceKey, getCharacterVoice, requireCharacterVoice, saveCharacterVoice, withCharacterVoiceLock } from "./character-voices.mjs";
 import { isMissingTaskAudio, requestZeroTts } from "./zerotts-api-client.mjs";
 import { normalizeSpeakerAudio } from "./normalize-speaker-audio.mjs";
 
@@ -119,7 +122,7 @@ Options:
   --indices <csv>           process only the specified story indices
   --skip-indices <csv>      exclude reviewed no-voice story indices
   --reference-min <n>       min total reference seconds, default: 20
-  --reference-max <n>       max total reference seconds, default: 60
+  --reference-max <n>       max total reference seconds, including gaps (default and hard cap: 30)
   --reference-min-clip <n>  min seconds for each selected reference clip, default: 5
   --reference-gap <n>       silence seconds inserted between reference clips, default: 0.8
   --force                   rebuild local references/tasks and overwrite downloaded audio
@@ -172,7 +175,7 @@ export function parseArgs(argv) {
     indices: [],
     skipIndices: [],
     referenceMin: 20,
-    referenceMax: 60,
+    referenceMax: maxReferenceDuration,
     referenceMinClip: 5,
     referenceGap: defaultReferenceGap,
     force: false,
@@ -895,6 +898,8 @@ function manualReferenceSelection(args, speaker) {
 }
 
 export function selectReferenceClips(candidates, args, speaker) {
+  const limit = Math.min(args.referenceMax ?? maxReferenceDuration, maxReferenceDuration);
+  const gap = args.referenceGap ?? defaultReferenceGap;
   const selectedNames = manualReferenceSelection(args, speaker);
   if (selectedNames.length > 0) {
     const byName = new Map(candidates.map(candidate => [candidate.baseName, candidate]));
@@ -903,17 +908,13 @@ export function selectReferenceClips(candidates, args, speaker) {
     if (missing.length) {
       throw new Error(`Manual reference clips not found for ${speaker}: ${missing.join(", ")}`);
     }
-    const totalDuration = selected.reduce(
-      (sum, candidate) => sum + candidate.duration,
-      0,
-    );
+    const totalDuration = assertReferenceDuration(referenceDuration(selected, gap), limit);
     const shortClips = selected.filter(
       candidate => candidate.duration < args.referenceMinClip,
     );
     if (
       shortClips.length > 0 ||
-      totalDuration < args.referenceMin ||
-      totalDuration > args.referenceMax
+      totalDuration < args.referenceMin
     ) {
       console.warn(
         `[警告] ${speaker} 使用人工选择的 ${selected.length} 个参考片段` +
@@ -930,8 +931,8 @@ export function selectReferenceClips(candidates, args, speaker) {
     throw new Error("No usable reference clips found");
   }
 
-  const maximum = args.provider === "gufo" ? Math.min(args.referenceMax, 29.9) : args.referenceMax;
-  const gap = args.provider === "gufo" ? Number(args.referenceGap ?? defaultReferenceGap) : 0;
+  // Leave room for MP3 frame padding when choosing clips automatically.
+  const maximum = limit - 0.1;
   const selected = [];
   const usedCategories = new Set();
   let totalDuration = 0;
@@ -955,13 +956,13 @@ export function selectReferenceClips(candidates, args, speaker) {
 
   if (totalDuration < args.referenceMin && candidates.length > 0) {
     if (selected.length === 0) {
-      const fallback = candidates.find(candidate => candidate.duration <= maximum);
-      if (!fallback) throw new Error(`No reference clips fit the ${maximum}s limit for ${speaker}`);
+      const fallback = candidates.find(candidate => candidate.duration <= limit);
+      if (!fallback) throw new Error(`No reference clips fit the ${limit}s limit for ${speaker}`);
       selected.push(fallback);
       totalDuration = fallback.duration;
     }
     console.warn(
-      `[警告] ${speaker} 的可用参考音共 ${totalDuration.toFixed(3)}s，` +
+      `[警告] ${speaker} 的可用参考音共 ${referenceDuration(selected, gap).toFixed(3)}s，` +
         `未达到建议的 ${args.referenceMin}s；将使用 ${selected.length} 个最佳片段继续。`,
     );
   }
@@ -969,30 +970,15 @@ export function selectReferenceClips(candidates, args, speaker) {
   return selected;
 }
 
-function getAudioDuration(audioPath) {
-  const output = childProcess.execFileSync(
-    "ffprobe",
-    [
-      "-v",
-      "error",
-      "-show_entries",
-      "format=duration",
-      "-of",
-      "default=noprint_wrappers=1:nokey=1",
-      audioPath,
-    ],
-    { encoding: "utf8" }
-  );
-  const duration = Number(output.trim());
-  return Number.isFinite(duration) ? duration : 0;
-}
-
 export function prepareReferenceAudio({ args, speaker, characterName, manifest }) {
+  const maximum = Math.min(args.referenceMax ?? maxReferenceDuration, maxReferenceDuration);
+  const gap = args.referenceGap ?? defaultReferenceGap;
   const custom = presidentVoiceReference(speaker, args.characterRoot || defaultCharacterRoot);
   if (custom && manualReferenceSelection(args, speaker).length === 0) {
     const previous = manifest.references[speaker];
     return manifest.references[speaker] = {
       ...(previous?.audioFingerprint === custom.audioFingerprint ? previous : {}), ...custom,
+      totalDuration: assertReferenceDuration(getAudioDuration(custom.audioPath), maximum),
     };
   }
   if (speaker === npcSpeakerKey) {
@@ -1028,7 +1014,8 @@ export function prepareReferenceAudio({ args, speaker, characterName, manifest }
       manualSelection.every((name, index) => name === cachedSelection[index])
     );
     const cachedGap = cached.referenceGap ?? (cachedSelection.length < 3 ? defaultReferenceGap : null);
-    if (selectionMatches && cachedGap === args.referenceGap) {
+    const duration = selectionMatches && cachedGap === gap ? getAudioDuration(audioPath) : 0;
+    if (duration > 0 && duration <= maximum) {
       const referenceText = mergeTtsLineBreaks(fs.readFileSync(textPath, "utf8").trim());
       const audioFingerprint = referenceAudioFingerprint(audioPath, referenceText);
       manifest.references[referenceKey] = {
@@ -1036,9 +1023,11 @@ export function prepareReferenceAudio({ args, speaker, characterName, manifest }
         ...cached,
         speaker,
         characterName,
+        voiceVariant: speaker,
         audioPath,
         textPath,
         referenceText,
+        totalDuration: duration,
         audioFingerprint,
         uploadedFingerprint: existing?.uploadedFingerprint || (
           existing?.referenceId && sameReferenceClips(existing.clips, cached.clips) &&
@@ -1071,22 +1060,22 @@ export function prepareReferenceAudio({ args, speaker, characterName, manifest }
   }
   const referenceText = mergeTtsLineBreaks(clips.map(clip => clip.text).join("\n\n"));
 
+  let totalDuration = referenceDuration(clips, gap);
   if (!args.dryRun) {
     fs.mkdirSync(outputDir, { recursive: true });
-    concatenateAudio(clips, audioPath, args.referenceGap);
+    totalDuration = concatenateAudio(clips, audioPath, gap, maximum);
     fs.writeFileSync(textPath, `${referenceText}\n`);
   }
 
-  const totalDuration = clips.reduce((sum, clip) => sum + clip.duration, 0);
-  const gapDuration = Math.max(0, clips.length - 1) * args.referenceGap;
   const prepared = {
     speaker,
     characterName,
-    referenceGap: args.referenceGap,
+    voiceVariant: speaker,
+    referenceGap: gap,
     audioPath,
     textPath,
     referenceText,
-    totalDuration: Number((totalDuration + gapDuration).toFixed(3)),
+    totalDuration,
     clips: clips.map(clip => ({
       name: clip.baseName,
       category: clip.category,
@@ -1173,7 +1162,7 @@ export async function uploadReference(args, reference) {
     if (!reference.presetReference && (!/^[a-f0-9]{64}$/u.test(reference.audioFingerprint || "") || !String(reference.referenceText || "").trim())) throw new Error(`Missing GUFO reference fingerprint or transcript for ${reference.speaker}`);
     return { ...reference, provider: "gufo", referenceId: `gufo:${reference.audioFingerprint}`, voiceStatus: "READY" };
   }
-  return withCharacterVoiceLock(args, reference.characterName, () => uploadCurrentReference(args, reference));
+  return withCharacterVoiceLock(args, characterVoiceKey(reference), () => uploadCurrentReference(args, reference));
 }
 
 async function uploadCurrentReference(args, reference) {
@@ -1189,7 +1178,9 @@ async function uploadCurrentReference(args, reference) {
   if (!/^[a-f0-9]{64}$/u.test(reference.audioFingerprint || "")) {
     throw new Error(`Missing reference audio fingerprint for ${reference.speaker}`);
   }
-  const name = `BA ${reference.characterName}`;
+  const name = reference.voiceVariant
+    ? `BA ${reference.characterName} [${reference.voiceVariant}]`
+    : `BA ${reference.characterName}`;
   const audioBytes = fs.readFileSync(reference.audioPath);
   const form = new FormData();
   form.append("name", name);
@@ -1201,7 +1192,9 @@ async function uploadCurrentReference(args, reference) {
   const existingVoice = voices.find(voice => voice.referenceId === currentVoice?.referenceId && voice.name === name) || voices.find(voice => voice.name === name);
   const existingId = existingVoice?.referenceId;
   const selectionBaseline = reference.selectionFingerprint || reference.uploadedFingerprint;
-  const selectionChanged = selectionBaseline && selectionBaseline !== reference.audioFingerprint;
+  const selectionChanged = reference.voiceVariant
+    ? currentVoice?.uploadedFingerprint !== reference.audioFingerprint
+    : selectionBaseline && selectionBaseline !== reference.audioFingerprint;
   if (existingId && currentVoice?.referenceId === existingId && !selectionChanged) {
     return saveCharacterVoice(args, {
       ...reference,
@@ -1263,6 +1256,7 @@ export async function createTask(args, line, reference, task) {
       text: line.text,
       generatedText: line.text,
       generatedTextHash,
+      ...(reference.voiceVariant ? { voiceVariant: reference.voiceVariant } : {}),
     };
     if (line.fakePresidentInterference === false) reused.fakePresidentInterference = false;
     else delete reused.fakePresidentInterference;
@@ -1302,6 +1296,7 @@ export async function createTask(args, line, reference, task) {
     synthesisText: zeroTtsRequestText(line.text),
     generatedTextHash,
     referenceId: reference.referenceId,
+    ...(reference.voiceVariant ? { voiceVariant: reference.voiceVariant } : {}),
     taskId: data.taskId,
     provider: "zerotts",
     status: data.status,

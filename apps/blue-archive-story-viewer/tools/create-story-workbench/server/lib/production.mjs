@@ -450,7 +450,7 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
       ? [item.storyIndex]
       : [...(speakerStoryIndices.get(item.sourceSpeaker) ?? [])],
   }));
-  const references = readJson(paths.references);
+  const references = effectiveReferences(readJson(paths.references), speakerItems);
   const speakerSkippedIndices = silentSpeakerIndices(baseStory, speakerItems);
   const effectiveSkippedIndices = [...new Set([...speakerSkippedIndices, ...resolveTtsSkippedIndices(
     { ...baseStory, content: baseStory.content.map((unit, index) => ({
@@ -1049,13 +1049,80 @@ export function updateSpeakerResolution(identityOrId, stableKey, resolution, not
   return updateSpeakerResolutions(identityOrId, [stableKey], resolution, note);
 }
 
+export function referenceVariantsForSpeaker(items, speaker) {
+  const characters = items.map(item => item.resolution)
+    .filter(resolution => resolution?.type === "character" && resolution.characterName);
+  const current = characters.find(resolution => resolution.stableKey === speaker);
+  if (!current) return [];
+  const president = presidentVoiceProfile(speaker);
+  return [...new Set(characters
+    .filter(resolution => resolution.stableKey !== speaker
+      && resolution.characterName === current.characterName
+      && presidentVoiceProfile(resolution.stableKey)?.fake === president?.fake)
+    .map(resolution => resolution.stableKey))];
+}
+
+function sharedReferencePath(speaker, characterName) {
+  const root = process.env.BA_SHARED_REFERENCE_DIR || path.join(localFilesRoot, "tts", "reference-selections");
+  return path.join(root, `${jsonDigest([speaker, characterName])}.json`);
+}
+
+function referenceDigest(selections, regenerateSpeakers) {
+  return regenerateSpeakers.length
+    ? jsonDigest({ selections, regenerateSpeakers })
+    : jsonDigest(selections);
+}
+
+function effectiveReferences(references, items) {
+  const selections = { ...references.selections };
+  const affected = new Set(references.regenerateSpeakers ?? []);
+  let changed = false;
+  for (const { resolution } of items) {
+    if (resolution?.type !== "character" || !resolution.characterName) continue;
+    const { stableKey, characterName } = resolution;
+    const shared = readJson(sharedReferencePath(stableKey, characterName), null);
+    if (!shared || jsonDigest(selections[stableKey] ?? []) === jsonDigest(shared.clips)) continue;
+    selections[stableKey] = shared.clips;
+    affected.add(stableKey);
+    changed = true;
+  }
+  if (!changed) return references;
+  const normalized = Object.fromEntries(Object.entries(selections).sort(([a], [b]) => a.localeCompare(b)));
+  const regenerateSpeakers = [...affected].sort();
+  return { ...references, selections: normalized, regenerateSpeakers, digest: referenceDigest(normalized, regenerateSpeakers) };
+}
+
+export function shareReferenceSelections(identityOrId, selections, { defaultOnly = false } = {}) {
+  const paths = ensureProduction(identityOrId);
+  const characters = new Map(readJson(paths.speakers).items
+    .map(item => item.resolution)
+    .filter(resolution => resolution?.type === "character" && resolution.characterName)
+    .map(resolution => [resolution.stableKey, resolution.characterName]));
+  for (const [speaker, clips] of Object.entries(selections)) {
+    const characterName = characters.get(speaker);
+    if (!characterName || !clips.length) continue;
+    const file = sharedReferencePath(speaker, characterName);
+    const record = { speaker, characterName, clips: [...new Set(clips)].sort() };
+    if (!defaultOnly) {
+      writeJsonAtomic(file, record);
+    } else if (!fs.existsSync(file)) {
+      const candidate = `${file}.${process.pid}.seed`;
+      writeJsonAtomic(candidate, record);
+      try { fs.linkSync(candidate, file); }
+      catch (error) { if (error.code !== "EEXIST") throw error; }
+      finally { fs.rmSync(candidate, { force: true }); }
+    }
+  }
+}
+
 export function writeReferenceArtifact(identityOrId, selections, metadata = {}) {
   const paths = ensureProduction(identityOrId);
   const current = readJson(paths.references);
   const normalized = Object.fromEntries(Object.entries(selections ?? {})
     .map(([speaker, clips]) => [speaker, [...new Set((clips ?? []).map(String))].sort()])
     .sort(([left], [right]) => left.localeCompare(right)));
-  const regenerateSpeakers = new Set(current.regenerateSpeakers ?? []);
+  const effective = effectiveReferences(current, readJson(paths.speakers).items);
+  const regenerateSpeakers = new Set(effective.regenerateSpeakers ?? []);
   if (metadata.source === "human-fine-tune") {
     for (const speaker of new Set([...Object.keys(current.selections ?? {}), ...Object.keys(normalized)])) {
       if (jsonDigest(current.selections?.[speaker] ?? []) !== jsonDigest(normalized[speaker] ?? [])) {
@@ -1064,9 +1131,7 @@ export function writeReferenceArtifact(identityOrId, selections, metadata = {}) 
     }
   }
   const affectedSpeakers = [...regenerateSpeakers].sort();
-  const digest = affectedSpeakers.length
-    ? jsonDigest({ selections: normalized, regenerateSpeakers: affectedSpeakers })
-    : jsonDigest(normalized);
+  const digest = referenceDigest(normalized, affectedSpeakers);
   const preparedAt = nowIso();
   if (current.digest !== digest) {
     appendRecord(paths.referenceEdits, "edit-", {

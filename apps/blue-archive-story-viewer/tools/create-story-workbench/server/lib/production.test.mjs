@@ -3,6 +3,7 @@ import { saveVoiceVolume } from "./voice-volume.mjs";
 import { listNpcVoices, npcVoiceOptions } from "./npc-voices.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
@@ -29,6 +30,8 @@ import {
   recordCnGeneration,
   recordSpeakerScan,
   recordVoiceScriptGeneration,
+  referenceVariantsForSpeaker,
+  shareReferenceSelections,
   revokeCnApproval,
   revokeVoiceScriptApproval,
   setVoiceScriptSkip,
@@ -54,6 +57,53 @@ test("preserves spaces inside collective member stable keys", () => {
     parseCollectiveMemberKeys("마시로 수영복ND, 츠루기，아즈사\n히후미"),
     ["마시로 수영복ND", "츠루기", "아즈사", "히후미"],
   );
+});
+
+test("reference sync finds distinct chapter outfit keys sharing the same character resources", () => {
+  const items = [
+    ["하나코", "花子"],
+    ["하나코 학교 수영복", "花子"],
+    ["하나코 학교 체육복", "花子"],
+    ["하나코 학교 체육복", "花子"],
+    ["코하루", "小春"],
+    ["총학생회장", "联邦学生会长"],
+    ["가짜 총학생회장", "联邦学生会长"],
+  ].map(([stableKey, characterName]) => ({ resolution: { type: "character", stableKey, characterName } }));
+  assert.deepEqual(referenceVariantsForSpeaker(items, "하나코 학교 수영복"), ["하나코", "하나코 학교 체육복"]);
+  assert.deepEqual(referenceVariantsForSpeaker(items, "코하루"), []);
+  assert.deepEqual(referenceVariantsForSpeaker(items, "총학생회장"), []);
+});
+
+test("shares a reference across chapters without changing another outfit's selection", t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ba-shared-reference-"));
+  const previousDirectory = process.env.BA_SHARED_REFERENCE_DIR;
+  process.env.BA_SHARED_REFERENCE_DIR = directory;
+  t.after(() => {
+    if (previousDirectory === undefined) delete process.env.BA_SHARED_REFERENCE_DIR;
+    else process.env.BA_SHARED_REFERENCE_DIR = previousDirectory;
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  const [first, second] = ["reference-test-a", "reference-test-b"].map(storyId => {
+    const identity = { type: "other", storyId };
+    const dir = workspaceDirectory(identity);
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const workspace = ensureWorkspace(identity);
+    initializeProduction(workspace.id, story(), { source: "test" });
+    recordSpeakerScan(workspace.id, ["fixture-hanako", "fixture-hanako-swimsuit"].map(stableKey => ({
+      stableKey, sourceSpeaker: stableKey, requiresHuman: false,
+      resolution: { type: "character", stableKey, characterName: "花子" },
+    })));
+    return workspace.id;
+  });
+  const key = "fixture-hanako";
+  const other = "fixture-hanako-swimsuit";
+  const old = writeReferenceArtifact(second, { [key]: ["old"], [other]: ["swimsuit"] }, { source: "automatic" });
+  shareReferenceSelections(first, { [key]: ["new"] });
+  shareReferenceSelections(second, { [key]: ["old"] }, { defaultOnly: true });
+  const references = getProduction(second).voice.references;
+  assert.deepEqual(references.selections, { [key]: ["new"], [other]: ["swimsuit"] });
+  assert.deepEqual(references.regenerateSpeakers, [key]);
+  assert.notEqual(references.digest, old.voice.references.digest);
 });
 
 function story() {

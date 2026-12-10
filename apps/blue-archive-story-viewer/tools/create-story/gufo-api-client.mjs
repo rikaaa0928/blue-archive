@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { mergeTtsLineBreaks, normalizeTtsPauses } from './tts-text-layout.mjs';
+import { assertReferenceDuration, getAudioDuration } from './reference-audio.mjs';
 
 export function gufoSpeechUrl(baseUrl) {
   const url = new URL(String(baseUrl).replace(/\/+$/u, '') + '/');
@@ -17,6 +18,7 @@ export function gufoReferenceAudio(audioPath) {
   try {
     const wav = path.join(temporary, 'reference.wav');
     execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', audioPath, '-ac', '1', '-ar', '44100', '-c:a', 'pcm_s16le', wav]);
+    assertReferenceDuration(getAudioDuration(wav));
     return fs.readFileSync(wav).toString('base64');
   } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
 }

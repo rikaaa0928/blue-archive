@@ -47,7 +47,8 @@ test('shared local reference replaces stale cache without changing another chara
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-president-ref-test-'));
   try {
     const dir = path.join(root, '联邦学生会长', '语音'); fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, '动画开场_会长_前8秒.wav'), 'fixture'); fs.writeFileSync(path.join(dir, '动画开场_会长_前8秒.txt'), '私のミスでした。');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=8.42', path.join(dir, '动画开场_会长_前8秒.wav')]);
+    fs.writeFileSync(path.join(dir, '动画开场_会长_前8秒.txt'), '私のミスでした。');
     const manifest = { references: { '가짜 총학생회장': { audioFingerprint: 'stale', referenceId: 'old' }, other: { referenceId: 'unchanged' } } };
     const r = prepareReferenceAudio({ args: { characterRoot: root }, speaker: '가짜 총학생회장', characterName: '？？？', manifest });
     assert.equal(r.referenceId, undefined); assert.equal(r.totalDuration, 8.42); assert.equal(r.presetReference, false);

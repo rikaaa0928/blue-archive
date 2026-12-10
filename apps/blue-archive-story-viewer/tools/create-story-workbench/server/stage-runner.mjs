@@ -85,6 +85,7 @@ import {
   recordVoiceScriptGeneration,
   validateProductionPreviewBranches,
   writeReferenceArtifact,
+  shareReferenceSelections,
 } from "./lib/production.mjs";
 
 import { registerNextEpisodeCover } from "./lib/next-episode-cover.mjs";
@@ -1027,6 +1028,7 @@ export function productionReferencePrepare(workspace, params = {}) {
   const selections = Object.fromEntries(Object.entries(manifest.references ?? {})
     .filter(([, reference]) => !reference.presetReference)
     .map(([speaker, reference]) => [speaker, (reference.clips ?? []).map(clip => String(clip.name))]));
+  shareReferenceSelections(workspace.id, selections, { defaultOnly: true });
   writeReferenceArtifact(workspace.id, selections, {
     note: "一键拉取并自动选择参考音",
     source: "automatic",
@@ -1092,7 +1094,7 @@ function productionTtsOne(workspace, params = {}) {
     completedAt: nowIso(),
     inputs: {
       speakers: latest.voice.speakers.digest,
-      references: latest.voice.references.digest,
+      references: production.voice.references.digest,
       script: latest.voice.script.digest,
       skipped: jsonDigest(latest.voice.script.effectiveSkippedIndices),
     },

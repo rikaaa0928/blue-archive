@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
-import { previewReferenceAudio, defaultReferenceGap } from './reference-audio.mjs';
+import { concatenateAudio, getAudioDuration, previewReferenceAudio, defaultReferenceGap } from './reference-audio.mjs';
 
 test('full reference preview preserves three clips and inserts the production gap between them', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-reference-test-'));
@@ -33,4 +33,22 @@ test('full reference preview preserves three clips and inserts the production ga
     }
     assert.throws(() => previewReferenceAudio([]), /Select at least one/);
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('reference creation checks the encoded MP3 duration before replacing a valid file', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ba-reference-limit-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const output = path.join(directory, 'reference.mp3');
+  const clips = [29.9, 30.1].map(duration => {
+    const audioPath = path.join(directory, `${duration}.wav`);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `sine=duration=${duration}`, audioPath]);
+    return { audioPath };
+  });
+  const duration = concatenateAudio([clips[0]], output);
+  assert.equal(getAudioDuration(output), duration);
+  assert.ok(duration <= 30);
+  const previous = fs.readFileSync(output);
+  assert.throws(() => concatenateAudio([clips[1]], output, 0), /超过 30 秒上限/);
+  assert.throws(() => concatenateAudio([{ ...clips[1], duration: 29.9 }], output, 0), /超过 30 秒上限/);
+  assert.deepEqual(fs.readFileSync(output), previous);
 });

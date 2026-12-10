@@ -6,6 +6,9 @@ import { fileURLToPath } from "node:url";
 export const defaultCharacterVoicesPath = fileURLToPath(new URL("../../.local-files/tts/character-voices.json", import.meta.url));
 export const voiceServiceKey = args => String(args.ttsBaseUrl || "https://yiling.top/api/tts").replace(/\/+$/, "");
 export const characterVoicesPath = args => args.characterVoices || defaultCharacterVoicesPath;
+export const characterVoiceKey = reference => reference.voiceVariant
+  ? JSON.stringify([reference.characterName, reference.voiceVariant])
+  : reference.characterName;
 
 export function readCharacterVoices(args = {}) {
   const file = characterVoicesPath(args);
@@ -17,6 +20,7 @@ export function readCharacterVoices(args = {}) {
 
 export function getCharacterVoice(args, reference) {
   const characters = readCharacterVoices(args).services[voiceServiceKey(args)]?.characters || {};
+  if (reference.voiceVariant) return characters[characterVoiceKey(reference)];
   return characters[reference.characterName] || Object.values(characters).find(item => item.speakers?.includes(reference.speaker));
 }
 
@@ -52,14 +56,15 @@ export function saveCharacterVoice(args, reference) {
 function writeCharacterVoice(args, reference) {
   const registry = readCharacterVoices(args);
   const service = registry.services[voiceServiceKey(args)] ||= { characters: {} };
-  const previous = service.characters[reference.characterName];
+  const key = characterVoiceKey(reference);
+  const previous = service.characters[key];
   const entry = {};
-  for (const key of ["characterName", "referenceId", "voiceId", "voiceStatus", "providerSyncStatus", "uploadedFingerprint", "remoteName", "presetReference", "migrationSelection", "remoteCreatedAt"]) {
+  for (const key of ["characterName", "voiceVariant", "referenceId", "voiceId", "voiceStatus", "providerSyncStatus", "uploadedFingerprint", "remoteName", "presetReference", "migrationSelection", "remoteCreatedAt"]) {
     if (reference[key] !== undefined) entry[key] = reference[key];
   }
   entry.speakers = [...new Set([...(previous?.speakers || []), reference.speaker].filter(Boolean))];
   entry.updatedAt = new Date().toISOString();
-  service.characters[reference.characterName] = entry;
+  service.characters[key] = entry;
   const file = characterVoicesPath(args);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temporary = `${file}.${process.pid}.tmp`;

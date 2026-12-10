@@ -1,7 +1,9 @@
 import { readSourceDefaults, saveSourceDefaults } from './lib/source-defaults.mjs';
 import { listNpcVoices, npcVoiceOptions, updateNpcVoice } from './lib/npc-voices.mjs';
 import { getNpcVoice } from '../../create-story/npc-voice-design.mjs';
-import { previewReferenceAudio, defaultReferenceGap } from '../../create-story/reference-audio.mjs';
+import {
+  defaultReferenceGap, getAudioDuration, maxReferenceDuration, previewReferenceAudio,
+} from '../../create-story/reference-audio.mjs';
 import { readVoiceVolumes, saveVoiceVolume } from "./lib/voice-volume.mjs";
 import { withVoiceOutput } from "./lib/voice-outputs.mjs";
 import http from "node:http";
@@ -50,6 +52,8 @@ import {
   updateSpeakerResolution,
   updateSpeakerResolutions,
   writeReferenceArtifact,
+  referenceVariantsForSpeaker,
+  shareReferenceSelections,
 } from "./lib/production.mjs";
 import { approveReview, openReview, reviewSummary, updateReview } from "./lib/reviews.mjs";
 import { resolveEventSeries, resolveMainSeries } from "./lib/series.mjs";
@@ -102,6 +106,38 @@ if (playerBuild.status !== 0) {
 const host = process.env.STORY_WORKBENCH_HOST || "127.0.0.1";
 const port = Number(process.env.STORY_WORKBENCH_PORT || 4178);
 const resourceAudioExtensions = new Set([".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav"]);
+
+function characterReferenceDirectory(production, speaker) {
+  const resolved = production.voice.speakers.items
+    .map(item => item.resolution)
+    .find(resolution => resolution?.type === "character" && resolution.stableKey === speaker);
+  if (!resolved) throw new Error(`No character resolution exists for ${speaker}`);
+  const directory = path.join(localFilesRoot, "ba-characters", resolved.characterName, "语音");
+  if (!fs.existsSync(directory)) throw new Error(`Character resources are missing for ${resolved.characterName}`);
+  return { directory, characterName: resolved.characterName };
+}
+
+function referenceClipFiles(directory) {
+  return new Map(fs.readdirSync(directory)
+    .filter(name => resourceAudioExtensions.has(path.extname(name).toLowerCase()))
+    .map(name => [path.basename(name, path.extname(name)), name]));
+}
+
+function selectedReferenceClips(directory, names) {
+  if (!Array.isArray(names) || !names.length || names.some(name => typeof name !== "string")) {
+    throw new Error("请至少选择一段参考音");
+  }
+  const available = referenceClipFiles(directory);
+  return [...new Set(names)].sort().map(name => {
+    const file = available.get(name);
+    if (!file) throw new Error(`Unknown reference clip: ${name}`);
+    const textPath = path.join(directory, `${name}.txt`);
+    if (!fs.existsSync(textPath) || !fs.readFileSync(textPath, "utf8").trim()) {
+      throw new Error(`参考音「${name}」缺少转写文本`);
+    }
+    return { audioPath: assertInsideDirectory(directory, path.join(directory, file), "reference clip") };
+  });
+}
 const automaticActions = new Set([
   "production-prepare", "production-cn-generate", "production-speaker-scan",
   "production-voice-script-generate", "production-reference-prepare", "production-tts",
@@ -675,6 +711,17 @@ async function handleApi(request, response, parsedUrl) {
   match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/references$/u);
   if (request.method === "PUT" && match) {
     const body = await readBody(request);
+    const production = getProduction(match[0], { includeStory: false, includeHistory: false });
+    const changed = {};
+    for (const [speaker, names] of Object.entries(body.selections ?? {})) {
+      if (Array.isArray(names) && !names.length) continue;
+      const before = production.voice.references.selections[speaker] ?? [];
+      if (Array.isArray(names) && JSON.stringify([...new Set(names)].sort()) === JSON.stringify(before)) continue;
+      const { directory } = characterReferenceDirectory(production, speaker);
+      previewReferenceAudio(selectedReferenceClips(directory, names));
+      changed[speaker] = names;
+    }
+    shareReferenceSelections(match[0], changed);
     sendJson(response, 200, {
       production: writeReferenceArtifact(match[0], body.selections, {
         note: body.note,
@@ -687,12 +734,7 @@ async function handleApi(request, response, parsedUrl) {
   if (request.method === "GET" && match) {
     const production = getProduction(match[0], { includeStory: false, includeHistory: false });
     const speaker = match[1];
-    const resolved = production.voice.speakers.items
-      .map(item => item.resolution)
-      .find(resolution => resolution?.type === "character" && resolution.stableKey === speaker);
-    if (!resolved) throw new Error(`No character resolution exists for ${speaker}`);
-    const voiceDirectory = path.join(localFilesRoot, "ba-characters", resolved.characterName, "语音");
-    if (!fs.existsSync(voiceDirectory)) throw new Error(`Character resources are missing for ${resolved.characterName}`);
+    const { directory: voiceDirectory, characterName } = characterReferenceDirectory(production, speaker);
     const audioName = parsedUrl.searchParams.get("audio");
     if (audioName) {
       const candidate = assertInsideDirectory(voiceDirectory, path.join(voiceDirectory, audioName), "reference clip");
@@ -707,56 +749,47 @@ async function handleApi(request, response, parsedUrl) {
     const selected = production.voice.references.selections[speaker] ?? [];
     const combined = parsedUrl.searchParams.get("combined");
     if (combined !== null) {
-      const names = JSON.parse(combined);
-      if (!Array.isArray(names) || !names.length || names.some(name => typeof name !== "string")) throw new Error("Select reference clips to preview");
-      const available = new Map(fs.readdirSync(voiceDirectory)
-        .filter(name => resourceAudioExtensions.has(path.extname(name).toLowerCase()))
-        .map(name => [path.basename(name, path.extname(name)), name]));
-      const clips = [...new Set(names)].map(name => {
-        if (!available.has(name)) throw new Error(`Unknown reference clip: ${name}`);
-        return { audioPath: assertInsideDirectory(voiceDirectory, path.join(voiceDirectory, available.get(name)), "reference clip") };
-      });
-      const audio = previewReferenceAudio(clips);
+      const audio = previewReferenceAudio(selectedReferenceClips(voiceDirectory, JSON.parse(combined)));
       response.writeHead(200, { "Content-Type": "audio/mpeg", "Content-Length": audio.length, "Cache-Control": "no-store" });
       response.end(audio);
       return true;
     }
-    const clips = fs.readdirSync(voiceDirectory)
-      .filter(name => resourceAudioExtensions.has(path.extname(name).toLowerCase()))
-      .sort((left, right) => left.localeCompare(right, "zh-CN"))
-      .map(name => {
-        const baseName = path.basename(name, path.extname(name));
+    const clips = [...referenceClipFiles(voiceDirectory)]
+      .sort(([left], [right]) => left.localeCompare(right, "zh-CN"))
+      .map(([baseName, name]) => {
         const textPath = path.join(voiceDirectory, `${baseName}.txt`);
+        let duration = 0;
+        try { duration = getAudioDuration(path.join(voiceDirectory, name)); } catch {}
         return {
           name: baseName,
+          duration,
           text: fs.existsSync(textPath) ? fs.readFileSync(textPath, "utf8").trim() : "",
           selected: selected.includes(baseName),
           audioUrl: `${pathname}?audio=${encodeURIComponent(name)}`,
         };
       });
-    sendJson(response, 200, { speaker, characterName: resolved.characterName, selected, clips, gapSeconds: defaultReferenceGap });
+    const variants = referenceVariantsForSpeaker(production.voice.speakers.items, speaker);
+    sendJson(response, 200, { speaker, characterName, selected, variants, clips, gapSeconds: defaultReferenceGap, maxDuration: maxReferenceDuration });
     return true;
   }
   if (request.method === "PUT" && match) {
     const body = await readBody(request);
     const production = getProduction(match[0], { includeStory: false, includeHistory: false });
-    const resolved = production.voice.speakers.items
-      .map(item => item.resolution)
-      .find(resolution => resolution?.type === "character" && resolution.stableKey === match[1]);
-    if (!resolved) throw new Error(`No character resolution exists for ${match[1]}`);
-    const voiceDirectory = path.join(localFilesRoot, "ba-characters", resolved.characterName, "语音");
-    if (!fs.existsSync(voiceDirectory)) throw new Error(`Character resources are missing for ${resolved.characterName}`);
-    const available = new Set(fs.readdirSync(voiceDirectory)
-      .filter(name => resourceAudioExtensions.has(path.extname(name).toLowerCase()))
-      .map(name => path.basename(name, path.extname(name))));
-    const selected = [...new Set((body.selected ?? []).map(String))];
-    if (!selected.length) throw new Error("Select at least one reference clip");
-    const missing = selected.filter(name => !available.has(name));
-    if (missing.length) throw new Error(`Unknown reference clips: ${missing.join(", ")}`);
-    const selections = { ...production.voice.references.selections, [match[1]]: selected };
+    const { directory } = characterReferenceDirectory(production, match[1]);
+    previewReferenceAudio(selectedReferenceClips(directory, body.selected));
+    const selected = [...new Set(body.selected)];
+    const variants = body.syncVariants === true
+      ? referenceVariantsForSpeaker(production.voice.speakers.items, match[1])
+      : [];
+    const selections = { ...production.voice.references.selections };
+    const shared = Object.fromEntries([match[1], ...variants].map(speaker => [speaker, [...selected]]));
+    Object.assign(selections, shared);
+    shareReferenceSelections(match[0], shared);
     sendJson(response, 200, {
       production: writeReferenceArtifact(match[0], selections, {
-        note: body.note || `人工微调 ${match[1]} 的参考音`,
+        note: variants.length
+          ? `将 ${match[1]} 的参考音同步到 ${variants.join("、")}`
+          : body.note || `人工微调 ${match[1]} 的参考音`,
         source: "human-fine-tune",
       }),
     });

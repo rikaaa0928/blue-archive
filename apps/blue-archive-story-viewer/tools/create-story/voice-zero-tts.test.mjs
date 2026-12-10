@@ -36,7 +36,7 @@ test("warns and keeps the best available clips when total duration is below the 
     ], args(), "아로나");
 
     assert.deepEqual(selected.map(item => item.baseName), ["clip-1", "clip-2"]);
-    assert.match(warnings[0], /아로나.*12\.058s.*未达到建议的 20s/u);
+    assert.match(warnings[0], /아로나.*12\.858s.*未达到建议的 20s/u);
   } finally {
     console.warn = originalWarn;
   }
@@ -274,9 +274,27 @@ test("other chapters reuse the centralized voice without restoring their old ref
   }
 });
 
-test("GUFO automatic references respect the 30 second limit including gaps", () => {
+test("automatic references for both providers respect the 30 second limit including gaps", () => {
   const clips = [candidate("hall", 17.106), candidate("affection", 15.071, "好感度"), candidate("short", 12.1)];
-  const selected = selectReferenceClips(clips, args({ provider: "gufo", referenceGap: 0.8 }), "츠무기 이벤트");
-  assert.deepEqual(selected.map(clip => clip.baseName), ["hall"]);
-  assert.deepEqual(selectReferenceClips(clips, args(), "츠무기 이벤트").map(clip => clip.baseName), ["hall", "affection"]);
+  for (const provider of ["gufo", "zerotts"]) {
+    const selected = selectReferenceClips(clips, args({ provider }), "츠무기 이벤트");
+    assert.deepEqual(selected.map(clip => clip.baseName), ["hall"]);
+    assert.throws(() => selectReferenceClips(clips, args({
+      provider,
+      referenceSelection: "fixture.json",
+      referenceSelections: { test: ["hall", "short"] },
+    }), "test"), /超过 30 秒上限/);
+  }
+});
+
+test("ZeroTTS keeps separate reference voice IDs for the same character's outfits", t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "ba-voice-variants-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const options = { characterVoices: path.join(directory, "voices.json") };
+  const normal = { characterName: "花子", speaker: "하나코", voiceVariant: "하나코" };
+  const swimsuit = { characterName: "花子", speaker: "하나코 학교 수영복", voiceVariant: "하나코 학교 수영복" };
+  saveCharacterVoice(options, { ...normal, referenceId: "normal" });
+  saveCharacterVoice(options, { ...swimsuit, referenceId: "swimsuit" });
+  assert.equal(requireCharacterVoice(options, normal).referenceId, "normal");
+  assert.equal(requireCharacterVoice(options, swimsuit).referenceId, "swimsuit");
 });
