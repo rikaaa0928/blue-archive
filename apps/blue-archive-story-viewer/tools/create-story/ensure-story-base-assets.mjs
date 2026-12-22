@@ -309,7 +309,7 @@ export function scanStoryBaseAssets(story, { tables = loadPlayerTablesMap() } = 
     }
 
     const popup = String(unit.PopupFileName || "").trim();
-    if (popup && !popup.startsWith("http")) {
+    if (popup && !/^(?:https?:)?\/\//iu.test(popup) && !popup.startsWith("/") && !popup.startsWith("data:") && !popup.startsWith("blob:")) {
       const relPath = `UIs/03_Scenario/04_ScenarioImage/${popup}.png`;
       const upperPopup = popup.replace(/^popup/u, "Popup");
       const upperRelPath = `UIs/03_Scenario/04_ScenarioImage/${upperPopup}.png`;
@@ -330,7 +330,7 @@ export function scanStoryBaseAssets(story, { tables = loadPlayerTablesMap() } = 
     }
 
     const bgmId = Number(unit.BGMId) || 0;
-    if (bgmId && bgmId < 10000) {
+    if (bgmId && bgmId < 10000 && !String(unit.BgmUrl || "").trim()) {
       const bgmRow = tables.bgmById.get(bgmId);
       if (!bgmRow) {
         missingTableEntries.push({ type: "BGMId", id: bgmId, index });
@@ -362,7 +362,7 @@ export function scanStoryBaseAssets(story, { tables = loadPlayerTablesMap() } = 
     }
 
     const sound = String(unit.Sound || "").trim();
-    if (sound && !/^fade\d/iu.test(sound)) {
+    if (sound && !/^(?:https?:)?\/\//iu.test(sound) && !sound.startsWith("/") && !sound.startsWith("data:") && !sound.startsWith("blob:") && !/^fade\d/iu.test(sound)) {
       const relPath = `Audio/Sound/${sound}.wav`;
       addAsset({
         key: `sound:${sound}`,

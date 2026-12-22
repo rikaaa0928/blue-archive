@@ -61,10 +61,19 @@ import {
   getCatalogMaintenanceState,
   getStoryCatalog,
   inspectSeriesResources,
+  invalidateStoryCatalogCache,
   startAggregateLexiconTask,
   startInspectSeriesTask,
   startSyncGameDataTask,
 } from "./lib/story-catalog.mjs";
+import {
+  customAssetContentType,
+  findImportedRenderVideo,
+  resolveCustomAssetFileForWorkspace,
+  resolveCustomAssetFileGlobal,
+  rewriteCustomAssetUrlsForWorkspace,
+} from "./lib/custom-stories.mjs";
+import { importCustomStoryIntoWorkspace } from "./stage-runner.mjs";
 import {
   inspectGlobalStoryAvailability,
 } from "../../create-story/ba-l10n-translations.mjs";
@@ -191,12 +200,12 @@ function runningTaskSnapshot() {
   return { jobs, batches };
 }
 
-async function readBody(request) {
+async function readBody(request, maxBytes = 2 * 1024 * 1024) {
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 2 * 1024 * 1024) throw new Error("Request body exceeds 2 MiB");
+    if (size > maxBytes) throw new Error(`Request body exceeds ${Math.round(maxBytes / 1024 / 1024)} MiB`);
     chunks.push(chunk);
   }
   if (!chunks.length) return {};
@@ -513,16 +522,50 @@ async function handleApi(request, response, parsedUrl) {
     sendJson(response, 200, runningTaskSnapshot());
     return true;
   }
+  if (request.method === "POST" && pathname === "/api/workspaces/custom/import") {
+    const body = await readBody(request, 10 * 1024 * 1024);
+    const imported = await importCustomStoryIntoWorkspace(body);
+    sendJson(response, 201, imported);
+    return true;
+  }
   if (request.method === "POST" && pathname === "/api/workspaces") {
-    const body = await readBody(request);
-    const workspace = ensureWorkspace(body);
+    const body = await readBody(request, 10 * 1024 * 1024);
+    if (body.type === "other" && body.autoPrepare && (body.story || body.customStoryPath)) {
+      const imported = await importCustomStoryIntoWorkspace({
+        storyId: body.storyId,
+        directoryId: body.directoryId || "",
+        customStoryPath: body.customStoryPath || "",
+        story: body.story || null,
+        customAssetsDir: body.customAssetsDir || "",
+        title: body.title || "",
+      });
+      sendJson(response, 201, imported);
+      return true;
+    }
+    const workspace = ensureWorkspace(body, {
+      ...(body.title ? { title: body.title } : {}),
+      ...(body.customStoryPath ? { customStoryPath: body.customStoryPath } : {}),
+      ...(body.customAssetsDir ? { customAssetsDir: body.customAssetsDir } : {}),
+    });
     if (body.story && typeof body.story === "object") {
       writeJsonAtomic(path.join(workspace.paths.root, "custom-base-story.json"), body.story);
     }
+    if (workspace.identity?.type === "other") invalidateStoryCatalogCache();
     sendJson(response, 201, { workspace, status: reconcileWorkspace(workspace.id) });
     return true;
   }
-  let match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/status$/u);
+  let match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/custom-assets\/(.+)$/u);
+  if ((request.method === "GET" || request.method === "HEAD") && match) {
+    const filePath = resolveCustomAssetFileForWorkspace(match[0], match[1]);
+    if (!filePath) {
+      response.statusCode = 404;
+      response.end();
+      return true;
+    }
+    serveMedia(request, response, filePath, customAssetContentType(filePath));
+    return true;
+  }
+  match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/status$/u);
   if (request.method === "GET" && match) {
     sendJson(response, 200, reconcileWorkspace(match[0]));
     return true;
@@ -537,8 +580,8 @@ async function handleApi(request, response, parsedUrl) {
     const volumes = readVoiceVolumes(paths, manifest);
     const audioIndex = parsedUrl.searchParams.get("audio");
     if (audioIndex !== null) {
-      if (!/^\d+$/u.test(audioIndex) || !production.voice.tts.current) {
-        throw new Error("No current generated audio is available");
+      if (!/^\d+$/u.test(audioIndex) || !production.voice.tts.exists) {
+        throw new Error("No generated audio is available");
       }
       const task = tasks[audioIndex];
       const audioPath = task?.audioPath
@@ -561,7 +604,7 @@ async function handleApi(request, response, parsedUrl) {
       lines: indices.map(index => {
         const task = tasks[String(index)] ?? null;
         const skippedLine = skipped.has(index);
-        const audioReady = Boolean(production.voice.tts.current && !skippedLine &&
+        const audioReady = Boolean(!skippedLine &&
           String(task?.status).toUpperCase() === "COMPLETED" && task?.audioPath &&
           fs.existsSync(task.audioPath));
         return {
@@ -609,7 +652,9 @@ async function handleApi(request, response, parsedUrl) {
   match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/context-story$/u);
   if (request.method === "GET" && match) {
     if (!hasProduction(match[0])) throw new Error("Prepare the independent-track production first");
-    sendJson(response, 200, { story: productionInputStory(match[0]) });
+    sendJson(response, 200, {
+      story: rewriteCustomAssetUrlsForWorkspace(productionInputStory(match[0]), match[0]),
+    });
     return true;
   }
   match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/cn\/approve$/u);
@@ -804,7 +849,18 @@ async function handleApi(request, response, parsedUrl) {
   if (request.method === "GET" && match) {
     const production = getProduction(match[0], { includeStory: false, includeHistory: false });
     if (!production.assembly.current) throw new Error("No current assembly story is available");
-    sendJson(response, 200, { story: readJson(productionPaths(match[0]).assemblyStory) });
+    sendJson(response, 200, {
+      story: rewriteCustomAssetUrlsForWorkspace(readJson(productionPaths(match[0]).assemblyStory), match[0]),
+    });
+    return true;
+  }
+  match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/imported-video$/u);
+  if ((request.method === "GET" || request.method === "HEAD") && match) {
+    const imported = findImportedRenderVideo(match[0]);
+    if (!imported || !fs.existsSync(imported.path)) {
+      throw new Error("No imported preview video is available");
+    }
+    serveMedia(request, response, imported.path, "video/mp4");
     return true;
   }
   match = routeMatch(pathname, /^\/api\/workspaces\/([^/]+)\/production\/recording\/video$/u);
@@ -1148,7 +1204,7 @@ async function handleApi(request, response, parsedUrl) {
     return true;
   }
   if (match && request.method === "POST") {
-    const body = await readBody(request);
+    const body = await readBody(request, 10 * 1024 * 1024);
     const action = String(body.action ?? "");
     if (!automaticActions.has(action)) throw new Error(`Unsupported action: ${action}`);
     const needsConfirmation = confirmationActions.has(action) ||
@@ -1164,10 +1220,12 @@ async function handleApi(request, response, parsedUrl) {
     if (action.startsWith("production-")) {
       if (action === "production-prepare") {
         const status = reconcileWorkspace(match[0]);
+        const ws = loadWorkspace(match[0]);
         const isCustomPrepare = Boolean(
           body.params?.story ||
           body.params?.customStoryPath ||
-          fs.existsSync(path.join(loadWorkspace(match[0]).paths.root, "custom-base-story.json"))
+          ws.customStoryPath ||
+          fs.existsSync(path.join(ws.paths.root, "custom-base-story.json"))
         );
         if (!status.tables.ready && !isCustomPrepare) {
           throw new Error("Story source tables are not ready; run environment setup first");
@@ -1349,12 +1407,33 @@ function serveViewerResource(request, response, parsedUrl) {
   fs.createReadStream(filePath).pipe(response);
 }
 
+function serveCustomAsset(request, response, parsedUrl) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    response.statusCode = 405;
+    response.end();
+    return;
+  }
+  const relPath = decodeURIComponent(parsedUrl.pathname.slice("/custom-assets/".length));
+  const preferredWorkspaceId = String(parsedUrl.searchParams.get("workspaceId") || "").trim();
+  const filePath = resolveCustomAssetFileGlobal(relPath, preferredWorkspaceId);
+  if (!filePath) {
+    response.statusCode = 404;
+    response.end();
+    return;
+  }
+  serveMedia(request, response, filePath, customAssetContentType(filePath));
+}
+
 const server = http.createServer(async (request, response) => {
   try {
     const parsedUrl = new URL(request.url, `http://${host}:${port}`);
     if (parsedUrl.pathname.startsWith("/api/")) {
       const handled = await withVoiceOutput(parsedUrl.searchParams.get("voiceOutput"), () => handleApi(request, response, parsedUrl));
       if (!handled) sendJson(response, 404, { error: "not-found" });
+      return;
+    }
+    if (parsedUrl.pathname.startsWith("/custom-assets/")) {
+      serveCustomAsset(request, response, parsedUrl);
       return;
     }
     if (parsedUrl.pathname.startsWith("/resources/")) {

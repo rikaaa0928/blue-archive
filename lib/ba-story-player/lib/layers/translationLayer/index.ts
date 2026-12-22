@@ -1,6 +1,11 @@
 import { parseSoundCommand } from "./soundCommand";
 import { usePlayerStore } from "@/stores";
-import { deepCopyObject, getEffectArray, getResourcesUrl } from "@/utils";
+import {
+  deepCopyObject,
+  getEffectArray,
+  getResourcesUrl,
+  isCustomResourceUrl,
+} from "@/utils";
 import { l2dConfig } from "../l2dLayer/l2dConfig";
 import {
   StoryRawUnit,
@@ -407,7 +412,12 @@ export function translate(rawStory: TranslatedStoryUnit): StoryUnit[] {
       },
     };
     unit.audio = {
-      bgm: utils.getBgm(rawStoryUnit.BGMId),
+      bgm: rawStoryUnit.BgmUrl?.trim()
+        ? {
+            url: rawStoryUnit.BgmUrl.trim(),
+            bgmArgs: { Id: 0, LoopStartTime: 0, LoopEndTime: 0 },
+          }
+        : utils.getBgm(rawStoryUnit.BGMId),
       soundUrl: utils.getSoundUrl(rawStoryUnit.Sound),
       fadeSfxSeconds: parseSoundCommand(rawStoryUnit.Sound).fadeSeconds,
       voiceJPUrl: utils.getVoiceJPUrl(rawStoryUnit.VoiceJp),
@@ -416,8 +426,23 @@ export function translate(rawStory: TranslatedStoryUnit): StoryUnit[] {
     unit.transition = playerStore.TransitionExcelTable.get(
       rawStoryUnit.Transition
     );
-    if (rawStoryUnit.BGName) {
-      const BGItem = playerStore.BGNameExcelTable.get(rawStoryUnit.BGName);
+    const customBgUrl =
+      (typeof rawStoryUnit.BGUrl === "string"
+        ? rawStoryUnit.BGUrl.trim()
+        : "") ||
+      (typeof rawStoryUnit.BGName === "string" &&
+      isCustomResourceUrl(rawStoryUnit.BGName.trim())
+        ? rawStoryUnit.BGName.trim()
+        : "");
+    if (customBgUrl) {
+      unit.bg = {
+        url: customBgUrl,
+        overlap: utils.checkBgOverlap(unit),
+      };
+    } else if (rawStoryUnit.BGName) {
+      const BGItem = playerStore.BGNameExcelTable.get(
+        Number(rawStoryUnit.BGName)
+      );
       if (BGItem) {
         if (BGItem.BGType === "Image") {
           unit.bg = {

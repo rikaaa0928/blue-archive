@@ -28,9 +28,17 @@
         <select v-model="createForm.type">
           <option v-for="type in storyTypes" :key="type">{{ type }}</option>
         </select>
-        <input v-model.trim="createForm.storyId" placeholder="GroupId / StoryId" required />
+        <input v-model.trim="createForm.storyId" :placeholder="createForm.type === 'other' ? '自定义标识 (如 my-custom-story)' : 'GroupId / StoryId'" required />
         <input v-if="nestedType" v-model.trim="createForm.directoryId" placeholder="目录 ID（可留空）" />
-        <button class="primary">创建</button>
+        <template v-if="createForm.type === 'other'">
+          <input v-model.trim="createForm.title" placeholder="显示标题（可选）" />
+          <label class="create-file-picker">
+            <small>上传自定义剧本 JSON（可选）</small>
+            <input type="file" accept=".json,application/json" @change="handleCreateCustomFile" />
+          </label>
+          <input v-model.trim="createForm.customAssetsDir" placeholder="自定义素材目录（可选）" />
+        </template>
+        <button class="primary">{{ createForm.story ? '创建并导入' : '创建' }}</button>
       </form>
 
       <nav v-if="status" class="stage-nav">
@@ -203,7 +211,14 @@ const message = ref("");
 const showCreate = ref(false);
 const showSeriesBatch = ref(false);
 const showVersions = ref(false);
-const createForm = ref({ type: "event", storyId: "", directoryId: "" });
+const createForm = ref<{
+  type: string;
+  storyId: string;
+  directoryId: string;
+  title: string;
+  customAssetsDir: string;
+  story: any;
+}>({ type: "event", storyId: "", directoryId: "", title: "", customAssetsDir: "", story: null });
 const productionSummary = ref(null);
 const clock = ref(Date.now());
 const notificationSupported = typeof window !== "undefined" && "Notification" in window;
@@ -265,16 +280,44 @@ async function loadWorkspaces() {
   else await loadGlobalTasks();
 }
 
+async function handleCreateCustomFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) { createForm.value.story = null; return; }
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (!parsed || !Array.isArray(parsed.content) || !parsed.content.length) {
+      throw new Error("自定义剧本 JSON 必须包含非空 content[] 数组");
+    }
+    createForm.value.story = parsed;
+    if (!createForm.value.storyId) {
+      createForm.value.storyId = file.name.replace(/\.json$/iu, "").replace(/[^A-Za-z0-9._-]+/gu, "-");
+    }
+  } catch (cause) {
+    createForm.value.story = null;
+    handleError(cause);
+  }
+}
+
 async function createWorkspace() {
   try {
-    const payload = await api("/api/workspaces", {
+    const isCustomAutoImport = createForm.value.type === "other" && Boolean(createForm.value.story);
+    const payload = await api(isCustomAutoImport ? "/api/workspaces/custom/import" : "/api/workspaces", {
       method: "POST",
-      body: JSON.stringify(createForm.value),
+      body: JSON.stringify({
+        type: createForm.value.type,
+        storyId: createForm.value.storyId,
+        directoryId: createForm.value.directoryId,
+        ...(createForm.value.title ? { title: createForm.value.title } : {}),
+        ...(createForm.value.customAssetsDir ? { customAssetsDir: createForm.value.customAssetsDir } : {}),
+        ...(createForm.value.story ? { story: createForm.value.story } : {}),
+      }),
     });
     selectedId.value = payload.workspace.id;
     localStorage.setItem("story-workbench-id", selectedId.value);
     status.value = payload.status;
     showCreate.value = false;
+    createForm.value = { type: "event", storyId: "", directoryId: "", title: "", customAssetsDir: "", story: null };
     await loadWorkspaces();
   } catch (cause) { handleError(cause); }
 }
@@ -492,15 +535,28 @@ function openCoverStudio(query = "") {
   coverInitialQuery.value = String(query || status.value?.workspace.identity.storyId || "");
   switchTool("covers");
 }
-async function openCatalogEpisode({ type, storyId, directoryId }) {
+async function openCatalogEpisode({ type, storyId, directoryId, customStoryPath, customAssetsDir, title, story }: any) {
   try {
     const existing = workspaces.value.find(
       item =>
         item.identity?.type === type &&
         String(item.identity?.storyId) === String(storyId),
     );
-    if (existing) {
+    if (existing && (type !== "other" || existing.latestStage || existing.customStoryPath || !customStoryPath)) {
       selectedId.value = existing.id;
+    } else if (type === "other" && (customStoryPath || story)) {
+      const payload = await api("/api/workspaces/custom/import", {
+        method: "POST",
+        body: JSON.stringify({
+          storyId: String(storyId),
+          directoryId: directoryId ? String(directoryId) : "",
+          ...(customStoryPath ? { customStoryPath: String(customStoryPath) } : {}),
+          ...(customAssetsDir ? { customAssetsDir: String(customAssetsDir) } : {}),
+          ...(title ? { title: String(title) } : {}),
+          ...(story ? { story } : {}),
+        }),
+      });
+      selectedId.value = payload.workspace.id;
     } else {
       const payload = await api("/api/workspaces", {
         method: "POST",
@@ -552,7 +608,12 @@ async function handleVersionChanged({ status: nextStatus, stage, created }) {
   await refresh();
 }
 function handleError(cause) { error.value = cause?.message || String(cause); }
-function workspaceLabel(item) { return `${item.identity?.type || ''} / ${item.identity?.storyId || item.id}`; }
+function workspaceLabel(item) {
+  const base = `${item.identity?.type || ''} / ${item.identity?.storyId || item.id}`;
+  if (!item.title) return base;
+  const shortTitle = item.title.length > 22 ? `${item.title.slice(0, 22)}…` : item.title;
+  return `${base} · ${shortTitle}`;
+}
 function titleText(title) { return title?.TextCn || title?.TextJp || title?.TextTw || title?.TextKr || title?.TextEn || title?.fallback || "（未命名）"; }
 function actionLabel(action) { return ({
   "production-prepare": "自动准备剧情基线",

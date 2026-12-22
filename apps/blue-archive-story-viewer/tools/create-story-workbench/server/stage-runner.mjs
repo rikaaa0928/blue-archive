@@ -41,6 +41,7 @@ import {
 } from "../../create-story/scenario-script-speakers.mjs";
 import { resolveRecordOutputPath } from "../../../scripts/record-story/record-output-path.mjs";
 import {
+  isInsideDirectory,
   appRoot,
   applyTtsSkipDecision,
   createStoryToolsRoot,
@@ -55,6 +56,7 @@ import {
   readJson,
   resolveTtsSkippedIndices,
   storyDigest,
+  validateStoryIdentity,
   writeJsonAtomic,
 } from "./lib/utils.mjs";
 import {
@@ -63,12 +65,14 @@ import {
 } from "./lib/existing-story-baseline.mjs";
 import {
   createRevision,
+  ensureWorkspace,
   getLatestRevisionForStage,
   getActiveVersion,
   getRevision,
   loadDraft,
   loadWorkspace,
   saveDraft,
+  updateWorkspaceMetadata,
   versionResourcePath,
   versionTtsManifestPath,
 } from "./lib/workspaces.mjs";
@@ -77,16 +81,29 @@ import { reconcileWorkspace } from "./lib/reconcile.mjs";
 import {
   getProduction,
   configureVoiceOutputs,
+  hasProduction,
   initializeProduction,
   productionInputStory,
   productionPaths,
   recordCnGeneration,
   recordSpeakerScan,
   recordVoiceScriptGeneration,
+  updateSpeakerResolution,
   validateProductionPreviewBranches,
   writeReferenceArtifact,
   shareReferenceSelections,
 } from "./lib/production.mjs";
+import {
+  extractCustomStoryTitles,
+  findImportedRenderVideo,
+  readManifestLenient,
+  resolveCustomAssetsDirsForWorkspace,
+  resolveCustomTtsSeedSource,
+  saveWorkspaceCustomBaseStory,
+  seedCustomTtsManifestCache,
+} from "./lib/custom-stories.mjs";
+import { invalidateStoryCatalogCache } from "./lib/story-catalog.mjs";
+import { getNpcVoice } from "../../create-story/npc-voice-design.mjs";
 
 import { registerNextEpisodeCover } from "./lib/next-episode-cover.mjs";
 
@@ -190,15 +207,26 @@ async function rawImport(workspace, params, jobDirectory) {
   });
 }
 
-function normalizeCustomBaseStory(rawStory, workspace) {
+function normalizeCustomBaseStory(rawStory, workspace, { sourcePath = null, customAssetsDir = "" } = {}) {
   if (!rawStory || !Array.isArray(rawStory.content) || rawStory.content.length === 0) {
     throw new Error("Custom story JSON must contain a non-empty content[] array");
   }
   const fallbackGroupId = Number(rawStory.GroupId) || (/^\d+$/u.test(workspace.identity.storyId) ? Number(workspace.identity.storyId) : 990001);
+  const rawAssetsDir = String(customAssetsDir || rawStory.customAssetsDir || "").trim();
+  const resolvedAssetsDir = rawAssetsDir
+    ? (path.isAbsolute(rawAssetsDir)
+      ? path.resolve(rawAssetsDir)
+      : sourcePath
+        ? path.resolve(path.dirname(sourcePath), rawAssetsDir)
+        : path.resolve(appRoot, rawAssetsDir))
+    : (sourcePath && fs.existsSync(path.join(path.dirname(sourcePath), "custom-assets"))
+      ? path.join(path.dirname(sourcePath), "custom-assets")
+      : "");
   return {
     ...rawStory,
     GroupId: fallbackGroupId,
     customStory: true,
+    ...(resolvedAssetsDir && fs.existsSync(resolvedAssetsDir) ? { customAssetsDir: resolvedAssetsDir } : {}),
     content: rawStory.content.map((unit, index) => {
       if (!unit || typeof unit !== "object") {
         throw new Error(`Custom story row ${index} must be an object`);
@@ -222,17 +250,31 @@ function normalizeCustomBaseStory(rawStory, workspace) {
 }
 
 function resolveCustomBaseStoryInput(workspace, params = {}) {
+  const customAssetsDir = String(params.customAssetsDir || workspace.customAssetsDir || "").trim();
   if (params.story && typeof params.story === "object") {
-    return { story: normalizeCustomBaseStory(params.story, workspace), sourcePath: null };
+    return {
+      story: normalizeCustomBaseStory(params.story, workspace, { customAssetsDir }),
+      sourcePath: params.customStoryPath ? path.resolve(String(params.customStoryPath)) : null,
+    };
   }
-  const explicitPath = params.customStoryPath ? path.resolve(String(params.customStoryPath)) : "";
+  const explicitPath = params.customStoryPath
+    ? path.resolve(String(params.customStoryPath))
+    : workspace.customStoryPath
+      ? path.resolve(String(workspace.customStoryPath))
+      : "";
   if (explicitPath) {
     if (!fs.existsSync(explicitPath)) throw new Error(`Custom story file does not exist: ${explicitPath}`);
-    return { story: normalizeCustomBaseStory(readJson(explicitPath), workspace), sourcePath: explicitPath };
+    return {
+      story: normalizeCustomBaseStory(readJson(explicitPath), workspace, { sourcePath: explicitPath, customAssetsDir }),
+      sourcePath: explicitPath,
+    };
   }
   const workspaceCustomPath = path.join(workspace.paths.root, "custom-base-story.json");
   if (fs.existsSync(workspaceCustomPath)) {
-    return { story: normalizeCustomBaseStory(readJson(workspaceCustomPath), workspace), sourcePath: workspaceCustomPath };
+    return {
+      story: normalizeCustomBaseStory(readJson(workspaceCustomPath), workspace, { sourcePath: workspaceCustomPath, customAssetsDir }),
+      sourcePath: workspaceCustomPath,
+    };
   }
   return null;
 }
@@ -242,6 +284,8 @@ export async function productionPrepare(workspace, params = {}, jobDirectory) {
   if (customInput) {
     const story = customInput.story;
     story.sourceMode = "custom";
+    const titles = extractCustomStoryTitles(story, params.title || workspace.title || workspace.identity.storyId);
+    const title = String(params.title || workspace.title || titles.titleCn || "").trim();
     const completion = inspectExistingTrackCompletion(story);
     const approveCnBaseline = params.approveCnBaseline !== undefined
       ? Boolean(params.approveCnBaseline)
@@ -249,11 +293,20 @@ export async function productionPrepare(workspace, params = {}, jobDirectory) {
     const approveVoiceScriptBaseline = params.approveVoiceScriptBaseline !== undefined
       ? Boolean(params.approveVoiceScriptBaseline)
       : completion.voiceScriptComplete;
+    if (title || customInput.sourcePath || story.customAssetsDir) {
+      updateWorkspaceMetadata(workspace.id, {
+        ...(title ? { title } : {}),
+        ...(customInput.sourcePath ? { customStoryPath: customInput.sourcePath } : {}),
+        ...(story.customAssetsDir ? { customAssetsDir: story.customAssetsDir } : {}),
+      });
+    }
     initializeProduction(workspace.id, story, {
       preparedAt: nowIso(),
       source: "custom-story",
       sourceMode: "custom",
+      title,
       customStoryPath: customInput.sourcePath,
+      customAssetsDir: story.customAssetsDir || null,
       baseline: {
         compatible: true,
         adopted: false,
@@ -270,6 +323,7 @@ export async function productionPrepare(workspace, params = {}, jobDirectory) {
       approveCnBaseline,
       approveVoiceScriptBaseline,
     });
+    invalidateStoryCatalogCache();
     return {
       stage: "production-prepare",
       customStory: true,
@@ -747,10 +801,14 @@ async function voiceCatalog(workspace) {
 }
 
 export async function productionSpeakerScan(workspace, { scanAvailability = scanVoiceAvailability } = {}) {
+  const currentProduction = hasProduction(workspace.id)
+    ? getProduction(workspace.id, { includeStory: false, includeHistory: false })
+    : null;
+  const isCustomStory = currentProduction?.base?.source === "custom-story";
   const story = productionInputStory(workspace.id, { includeCn: false, includeScript: false });
   const characterRows = playerCharacterRows();
   const aliasFor = scenarioVoiceAliases(characterRows);
-  const availability = await scanAvailability(story, { skipVoiced: true, aliasFor, characterRows });
+  const availability = await scanAvailability(story, { skipVoiced: !isCustomStory, aliasFor, characterRows });
   const availabilityByKey = new Map(availability.map(item => [item.stableKey, item]));
   const nameByKey = playerCharacterNameByKey(characterRows);
   const inferences = await inferCollectiveSpeakers(story, {
@@ -758,7 +816,7 @@ export async function productionSpeakerScan(workspace, { scanAvailability = scan
   });
   const storyIndicesBySpeaker = new Map();
   story.content.forEach((unit, storyIndex) => {
-    if (String(unit.VoiceJp ?? "").trim()) return;
+    if (!isCustomStory && String(unit.VoiceJp ?? "").trim()) return;
     const { dialogueSpeaker } = parseScenarioScriptSpeakers(unit);
     if (!dialogueSpeaker) return;
     const indices = storyIndicesBySpeaker.get(dialogueSpeaker) ?? [];
@@ -768,7 +826,7 @@ export async function productionSpeakerScan(workspace, { scanAvailability = scan
   const items = [];
   const known = new Set();
   story.content.forEach((unit, storyIndex) => {
-    if (String(unit.VoiceJp ?? "").trim()) return;
+    if (!isCustomStory && String(unit.VoiceJp ?? "").trim()) return;
     if (!new Set(["dialogue", "narration"]).has(inferScenarioRole(unit))) return;
     const { dialogueSpeaker } = parseScenarioScriptSpeakers(unit);
     if (!dialogueSpeaker) return;
@@ -1518,10 +1576,12 @@ function productionRecordOne(workspace, params) {
     preselectionArguments.push(`--selection=${storyIndex}:${selectionGroup}`);
   }
   run(process.execPath, preselectionArguments);
+  const customAssetsDirs = resolveCustomAssetsDirsForWorkspace(workspace.id);
   const args = [
     recordingStoryPath,
     `--subtitle=${params.subtitle || "cn"}`,
     `--story-file=${paths.assemblyStory}`,
+    ...(customAssetsDirs.length ? [`--custom-assets-dir=${customAssetsDirs.join(",")}`] : []),
     ...modeArguments,
   ];
   if (params.headed) args.push("--no-headless");
@@ -1735,6 +1795,150 @@ async function main() {
     stage: result?.stage ?? action,
     summary: result?.result ?? (result?.name ? {} : result),
   });
+}
+
+export async function importCustomStoryIntoWorkspace({
+  storyId,
+  directoryId = "",
+  customStoryPath = "",
+  story = null,
+  customAssetsDir = "",
+  title = "",
+} = {}) {
+  const loadWorkspaceIfExists = id => {
+    try { return loadWorkspace(id); } catch { return null; }
+  };
+  const identity = validateStoryIdentity({ type: "other", storyId: String(storyId || "").trim(), directoryId: String(directoryId || "").trim() });
+  const existingWs = loadWorkspaceIfExists(identity);
+  let resolvedPath = "";
+  let loadedStory = story;
+  const requestedPath = String(customStoryPath || existingWs?.customStoryPath || "").trim();
+  if (requestedPath && !story) {
+    resolvedPath = path.resolve(requestedPath);
+    if (!isInsideDirectory(appRoot, resolvedPath)) {
+      throw new Error(`Custom story path must stay inside workspace: ${resolvedPath}`);
+    }
+    if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
+      throw new Error(`Custom story file does not exist: ${resolvedPath}`);
+    }
+    loadedStory = readJson(resolvedPath);
+  } else if (!loadedStory && existingWs) {
+    const fallbackPath = path.join(existingWs.paths.root, "custom-base-story.json");
+    if (fs.existsSync(fallbackPath)) loadedStory = readJson(fallbackPath);
+  }
+  if (!loadedStory || !Array.isArray(loadedStory.content) || loadedStory.content.length === 0) {
+    throw new Error("Custom story JSON must contain a non-empty content[] array");
+  }
+  const resolvedAssets = String(customAssetsDir || "").trim()
+    ? (path.isAbsolute(String(customAssetsDir).trim())
+      ? path.resolve(String(customAssetsDir).trim())
+      : resolvedPath
+        ? path.resolve(path.dirname(resolvedPath), String(customAssetsDir).trim())
+        : path.resolve(appRoot, String(customAssetsDir).trim()))
+    : (loadedStory.customAssetsDir
+      ? (path.isAbsolute(String(loadedStory.customAssetsDir))
+        ? path.resolve(String(loadedStory.customAssetsDir))
+        : resolvedPath
+          ? path.resolve(path.dirname(resolvedPath), String(loadedStory.customAssetsDir))
+          : path.resolve(appRoot, String(loadedStory.customAssetsDir)))
+      : (resolvedPath && fs.existsSync(path.join(path.dirname(resolvedPath), "custom-assets"))
+        ? path.join(path.dirname(resolvedPath), "custom-assets")
+        : ""));
+  if (resolvedAssets && !isInsideDirectory(appRoot, resolvedAssets)) {
+    throw new Error(`Custom assets directory must stay inside workspace: ${resolvedAssets}`);
+  }
+  const titles = extractCustomStoryTitles(loadedStory, title || identity.storyId);
+  const resolvedTitle = String(title || titles.titleCn || identity.storyId).trim();
+  const projectSlug = resolvedPath && isInsideDirectory(path.join(localFilesRoot, "custom-stories"), resolvedPath)
+    ? path.basename(path.dirname(resolvedPath))
+    : "";
+
+  const workspace = ensureWorkspace(identity, {
+    title: resolvedTitle,
+    ...(projectSlug ? { projectSlug } : {}),
+    ...(resolvedPath ? { customStoryPath: resolvedPath } : {}),
+    ...(resolvedAssets && fs.existsSync(resolvedAssets) ? { customAssetsDir: resolvedAssets } : {}),
+  });
+  if (!resolvedPath) {
+    saveWorkspaceCustomBaseStory(workspace, loadedStory);
+  }
+
+  if (!hasProduction(workspace.id)) {
+    await productionPrepare(workspace, {
+      ...(resolvedPath ? { customStoryPath: resolvedPath } : { story: loadedStory }),
+      ...(resolvedAssets && fs.existsSync(resolvedAssets) ? { customAssetsDir: resolvedAssets } : {}),
+      title: resolvedTitle,
+    }, path.join(workspace.paths.jobs, "custom-import"));
+
+    await productionSpeakerScan(workspace);
+    let prod = getProduction(workspace.id, { includeStory: false, includeHistory: false });
+    const seedSource = resolvedPath
+      ? resolveCustomTtsSeedSource({ storyId: identity.storyId, customStoryPath: resolvedPath })
+      : null;
+    const seedManifest = seedSource?.manifestPath ? readManifestLenient(seedSource.manifestPath) : null;
+    const collectiveConfig = seedSource?.collectiveConfigPath ? readJson(seedSource.collectiveConfigPath, null) : null;
+
+    for (const item of prod.voice.speakers.items) {
+      if (item.resolution) continue;
+      const npcProfile = getNpcVoice({ speaker: item.sourceSpeaker, storyId: identity.storyId });
+      const inSeedAsNpc = Boolean(
+        Object.values(seedManifest?.tasks || {}).some(t =>
+          (t?.speaker === item.sourceSpeaker || t?.sourceSpeaker === item.sourceSpeaker) &&
+          String(t?.referenceId || "").startsWith("__npc_designed__:"),
+        ) ||
+        Object.entries(collectiveConfig?.speakers || {}).some(([k, v]) =>
+          k === item.sourceSpeaker && String(v?.characterName || v || "").startsWith("__npc_designed__:"),
+        ),
+      );
+      if (npcProfile?.audioReady || inSeedAsNpc) {
+        updateSpeakerResolution(
+          workspace.id,
+          item.stableKey,
+          { type: "npc", preset: "anonymous-npc-v4" },
+          "保留既有 NPC 设计音色",
+        );
+      }
+    }
+
+    prod = getProduction(workspace.id, { includeStory: false, includeHistory: false });
+    if (prod.voice.speakers.ready) {
+      if (seedManifest?.references) {
+        const preservedSelections = {};
+        for (const item of prod.voice.speakers.items) {
+          if (item.resolution?.type !== "character") continue;
+          const seedRef = seedManifest.references[item.resolution.stableKey];
+          if (!seedRef || seedRef.presetReference || !Array.isArray(seedRef.clips) || !seedRef.clips.length) continue;
+          const charName = item.resolution.characterName;
+          const voiceDir = charName ? path.join(localFilesRoot, "ba-characters", charName, "语音") : "";
+          const hasAllClips = voiceDir && fs.existsSync(voiceDir) && seedRef.clips.every(clip =>
+            fs.readdirSync(voiceDir).some(file => path.basename(file, path.extname(file)) === String(clip.name)),
+          );
+          if (hasAllClips) {
+            preservedSelections[item.resolution.stableKey] = seedRef.clips.map(clip => String(clip.name));
+          }
+        }
+        if (Object.keys(preservedSelections).length) {
+          shareReferenceSelections(workspace.id, preservedSelections, { defaultOnly: true });
+        }
+      }
+      productionReferencePrepare(workspace);
+      if (seedSource?.manifestPath) {
+        const preparedPaths = productionPaths(workspace.id);
+        seedCustomTtsManifestCache({
+          productionPaths: preparedPaths,
+          seedManifestPath: seedSource.manifestPath,
+          story: loadedStory,
+        });
+      }
+    }
+  }
+
+  invalidateStoryCatalogCache();
+  return {
+    workspace: loadWorkspace(workspace.id),
+    status: reconcileWorkspace(workspace.id),
+    production: getProduction(workspace.id),
+  };
 }
 
 const isDirectRun = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;

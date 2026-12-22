@@ -4,9 +4,33 @@ import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const r2AssetFallbackBaseUrl = 'https://r2.rikaaa0928.moe/ba-story-viewer/assets';
+const customAssetsPrefix = '/custom-assets/';
 
 export function normalizeAssetUrl(url) {
   return new URL(url, 'http://127.0.0.1:5184').href.replace(/\?t=\d+$/, '');
+}
+
+export function resolveCustomAssetFile(url, customAssetsDirs = []) {
+  if (!url || !customAssetsDirs.length) return '';
+  let parsed;
+  try {
+    parsed = new URL(url, 'http://127.0.0.1:5184');
+  } catch {
+    return '';
+  }
+  const isLocalOrigin = ['127.0.0.1', 'localhost'].includes(parsed.hostname) && /^https?:$/i.test(parsed.protocol);
+  if (!isLocalOrigin || !parsed.pathname.startsWith(customAssetsPrefix)) return '';
+  const relPath = decodeURIComponent(parsed.pathname.slice(customAssetsPrefix.length));
+  if (!relPath || relPath.includes('\0')) return '';
+  for (const dir of customAssetsDirs) {
+    const resolvedRoot = path.resolve(dir);
+    const candidate = path.resolve(resolvedRoot, relPath);
+    const rel = path.relative(resolvedRoot, candidate);
+    if (rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)) {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+    }
+  }
+  return '';
 }
 
 export function buildR2FallbackUrls(url) {
@@ -91,10 +115,12 @@ async function download(request, url, options, retryDelayMs) {
   }
 }
 
-export function createAssetCache({ sharedDirectory, voiceDirectory, voiceUrls, request, retryDelayMs = 500 }) {
+export function createAssetCache({ sharedDirectory, voiceDirectory, voiceUrls, request, retryDelayMs = 500, customAssetsDirs = [] }) {
   const voices = new Set(voiceUrls.filter(Boolean).map(normalizeAssetUrl));
   const pending = new Map();
   return async function asset(url) {
+    const localCustomFile = resolveCustomAssetFile(url, customAssetsDirs);
+    if (localCustomFile) return localCustomFile;
     const absolute = new URL(url, 'http://127.0.0.1:5184').href;
     const normalized = normalizeAssetUrl(absolute);
     if (!pending.has(normalized)) {

@@ -119,6 +119,9 @@
         <button :class="['ghost', 'small', { active: activeTab === 'all' }]" @click="activeTab = 'all'">
           全部
         </button>
+        <button :class="['ghost', 'small', { active: activeTab === 'custom' }]" @click="activeTab = 'custom'">
+          自定义剧情 ({{ catalog?.summary?.totalCustomEpisodes || 0 }})
+        </button>
         <button :class="['ghost', 'small', { active: activeTab === 'event' }]" @click="activeTab = 'event'">
           活动剧情 ({{ catalog?.summary?.totalEvents || 0 }})
         </button>
@@ -129,7 +132,7 @@
       <label class="catalog-check">
         <input v-model="unpublishedOnly" type="checkbox" /> 仅看含未发布话数
       </label>
-      <label v-if="activeTab !== 'main'" class="catalog-check">
+      <label v-if="activeTab === 'all' || activeTab === 'event'" class="catalog-check">
         <input v-model="hideReruns" type="checkbox" /> 隐藏复刻 (Rerun)
       </label>
     </div>
@@ -137,7 +140,126 @@
     <div v-if="loading && !catalog" class="muted">正在加载剧情映射目录…</div>
 
     <template v-else-if="catalog">
-      <section v-if="activeTab !== 'main'" class="catalog-section">
+      <section v-if="activeTab === 'all' || activeTab === 'custom'" class="catalog-section">
+        <div class="custom-section-head">
+          <h3>自定义剧情 ({{ filteredCustomProjects.length }} 个合集 / {{ filteredCustomEpisodeCount }} 话)</h3>
+          <button class="primary small" @click="showCustomImport = !showCustomImport">
+            {{ showCustomImport ? "收起导入面板" : "＋ 导入自定义剧情 JSON" }}
+          </button>
+        </div>
+
+        <form v-if="showCustomImport" class="catalog-card custom-import-box" @submit.prevent="submitCustomImport">
+          <div class="custom-import-grid">
+            <label>
+              <span>选择剧本 JSON 文件</span>
+              <input type="file" accept=".json,application/json" @change="onCustomImportFile" />
+            </label>
+            <label>
+              <span>工作区标识 (StoryId，仅支持字母/数字/._-)</span>
+              <input v-model.trim="customImportForm.storyId" placeholder="例如 part3_story_v1" required />
+            </label>
+            <label>
+              <span>显示标题（可选，默认自动提取）</span>
+              <input v-model.trim="customImportForm.title" placeholder="例如 Second Story 尾声 IF · 第2话" />
+            </label>
+            <label>
+              <span>自定义素材目录（可选，relative 或应用内路径）</span>
+              <input v-model.trim="customImportForm.customAssetsDir" placeholder=".local-files/custom-stories/.../custom-assets" />
+            </label>
+          </div>
+          <div class="custom-import-actions">
+            <small v-if="customImportForm.story" class="ok-copy">
+              已载入 JSON：{{ customImportForm.story.content?.length || 0 }} 行
+            </small>
+            <small v-else class="muted">请先选择自定义剧情 JSON 文件，将创建 <code>other</code> 工作区并自动识别说话人与参考音。</small>
+            <button class="primary small" :disabled="!customImportForm.story || !customImportForm.storyId || importingCustom">
+              {{ importingCustom ? "导入准备中…" : "导入并打开工作区" }}
+            </button>
+          </div>
+        </form>
+
+        <div v-if="!filteredCustomProjects.length" class="muted">
+          当前筛选下没有匹配的自定义剧情（可点击上方“＋ 导入自定义剧情 JSON”添加）。
+        </div>
+        <div v-else class="catalog-list">
+          <article v-for="proj in filteredCustomProjects" :key="proj.projectSlug" class="catalog-card">
+            <header class="catalog-card-head">
+              <div>
+                <span class="badge ready">{{ proj.kind === "standalone" ? "独立工作区" : "自定义合集" }}</span>
+                <span class="badge">{{ proj.projectSlug }}</span>
+                <span v-if="proj.hasCustomAssets" class="badge completed">含自定义素材 (custom-assets)</span>
+                <strong>{{ proj.title }}</strong>
+              </div>
+              <div class="catalog-card-actions">
+                <small>主线话数 {{ proj.episodeCount }} · 总文件 {{ proj.totalEpisodeFiles }}</small>
+              </div>
+            </header>
+
+            <div class="catalog-episodes">
+              <div
+                v-for="ep in primaryCustomEpisodes(proj)"
+                :key="`${proj.projectSlug}:${ep.storyId}`"
+                :class="['catalog-ep-row', { published: ep.published }]"
+              >
+                <code class="ep-id">{{ ep.storyId }}</code>
+                <span v-if="ep.groupId" class="badge">Group {{ ep.groupId }}</span>
+                <span class="ep-title">{{ ep.titleCn }}</span>
+                <span v-if="ep.titleJp" class="ep-title-cn" lang="ja">{{ ep.titleJp }}</span>
+                <small class="muted">
+                  {{ ep.rowCount }} 行 · {{ ep.voicedCount }} 配音<template v-if="ep.renderName"> · 4K {{ ep.renderName }}</template>
+                </small>
+                <span :class="['badge', ep.published ? 'completed' : ep.workspaceId ? 'completed' : 'ready']">
+                  {{
+                    ep.published
+                      ? "已发布"
+                      : ep.workspaceId
+                        ? (ep.hasProduction ? `已接入 (${ep.ttsCompleted}/${ep.ttsTotal || ep.voicedCount})` : "工作区已建")
+                        : "未导入工作区"
+                  }}
+                </span>
+                <button
+                  class="primary small"
+                  :disabled="importingEpisodeKey === `${proj.projectSlug}:${ep.storyId}`"
+                  @click="openCustomEpisode(proj, ep)"
+                >
+                  {{
+                    importingEpisodeKey === `${proj.projectSlug}:${ep.storyId}`
+                      ? "导入准备中…"
+                      : ep.workspaceId && ep.hasProduction
+                        ? "打开工作区"
+                        : "导入并打开"
+                  }}
+                </button>
+              </div>
+            </div>
+
+            <details v-if="legacyCustomEpisodes(proj).length" class="custom-legacy-details">
+              <summary>查看早期版本 / 草稿（{{ legacyCustomEpisodes(proj).length }}）</summary>
+              <div class="catalog-episodes" style="margin-top: 8px;">
+                <div
+                  v-for="ep in legacyCustomEpisodes(proj)"
+                  :key="`${proj.projectSlug}:legacy:${ep.storyId}`"
+                  class="catalog-ep-row"
+                >
+                  <code class="ep-id">{{ ep.storyId }}</code>
+                  <span class="badge">旧版草稿</span>
+                  <span class="ep-title">{{ ep.titleCn }}</span>
+                  <small class="muted">{{ ep.rowCount }} 行 · {{ ep.voicedCount }} 配音</small>
+                  <button
+                    class="ghost small"
+                    :disabled="importingEpisodeKey === `${proj.projectSlug}:${ep.storyId}`"
+                    @click="openCustomEpisode(proj, ep)"
+                  >
+                    {{ ep.workspaceId && ep.hasProduction ? "打开工作区" : "导入并打开" }}
+                  </button>
+                </div>
+              </div>
+            </details>
+          </article>
+        </div>
+      </section>
+
+      <section v-if="activeTab === 'all' || activeTab === 'event'" class="catalog-section">
         <h3>活动剧情 ({{ filteredEvents.length }})</h3>
         <div class="catalog-list">
           <article v-for="ev in filteredEvents" :key="ev.eventId" class="catalog-card">
@@ -224,7 +346,7 @@
         </div>
       </section>
 
-      <section v-if="activeTab !== 'event'" class="catalog-section">
+      <section v-if="activeTab === 'all' || activeTab === 'main'" class="catalog-section">
         <h3>主线剧情 ({{ filteredMainChapters.length }} 章)</h3>
         <div class="catalog-list">
           <article v-for="ch in filteredMainChapters" :key="ch.chapterKey" class="catalog-card">
@@ -343,10 +465,101 @@ async function reimportEpisode(ep: any, type: string) {
   finally { reimporting.value = ""; }
 }
 const searchQuery = ref("");
-const activeTab = ref<"all" | "event" | "main">("all");
+const activeTab = ref<"all" | "custom" | "event" | "main">("all");
 const unpublishedOnly = ref(false);
 const hideReruns = ref(true);
+const showCustomImport = ref(false);
+const importingCustom = ref(false);
+const importingEpisodeKey = ref("");
+const customImportForm = ref<{
+  storyId: string;
+  title: string;
+  customAssetsDir: string;
+  story: any;
+}>({ storyId: "", title: "", customAssetsDir: "", story: null });
 let pollTimer: number | undefined;
+
+async function onCustomImportFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) { customImportForm.value.story = null; return; }
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (!parsed || !Array.isArray(parsed.content) || !parsed.content.length) {
+      throw new Error("自定义剧情 JSON 必须包含非空 content[] 数组");
+    }
+    customImportForm.value.story = parsed;
+    if (!customImportForm.value.storyId) {
+      customImportForm.value.storyId = file.name.replace(/\.json$/iu, "").replace(/[^A-Za-z0-9._-]+/gu, "-");
+    }
+    const titleRow = parsed.content.find((u: any) => /^#title;/iu.test(String(u?.ScriptKr ?? "")));
+    if (!customImportForm.value.title && titleRow?.TextCn) {
+      customImportForm.value.title = String(titleRow.TextCn).split(";").map((s: string) => s.trim()).filter(Boolean).join(" · ");
+    }
+  } catch (cause) {
+    customImportForm.value.story = null;
+    emit("error", cause);
+  }
+}
+
+async function submitCustomImport() {
+  if (!customImportForm.value.story || !customImportForm.value.storyId) return;
+  importingCustom.value = true;
+  try {
+    const res = await fetch("/api/workspaces/custom/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(customImportForm.value),
+    });
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload.message || payload.error || "导入失败");
+    const importedId = payload.workspace?.identity?.storyId || customImportForm.value.storyId;
+    customImportForm.value = { storyId: "", title: "", customAssetsDir: "", story: null };
+    showCustomImport.value = false;
+    await loadCatalog(true);
+    emit("open-episode", { type: "other", storyId: importedId, directoryId: "" });
+  } catch (cause) {
+    emit("error", cause);
+  } finally {
+    importingCustom.value = false;
+  }
+}
+
+async function openCustomEpisode(proj: any, ep: any) {
+  const key = `${proj.projectSlug}:${ep.storyId}`;
+  if (ep.workspaceId && ep.hasProduction) {
+    emit("open-episode", { type: "other", storyId: ep.storyId, directoryId: "" });
+    return;
+  }
+  importingEpisodeKey.value = key;
+  try {
+    const res = await fetch("/api/workspaces/custom/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        storyId: ep.storyId,
+        customStoryPath: ep.filePath || undefined,
+        customAssetsDir: ep.customAssetsDir || undefined,
+        title: ep.titleCn || ep.storyId,
+      }),
+    });
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload.message || payload.error || "导入自定义剧情失败");
+    await loadCatalog(true);
+    emit("open-episode", { type: "other", storyId: ep.storyId, directoryId: "" });
+  } catch (cause) {
+    emit("error", cause);
+  } finally {
+    importingEpisodeKey.value = "";
+  }
+}
+
+function primaryCustomEpisodes(proj: any) {
+  return (proj.episodes || []).filter((ep: any) => !ep.isLegacyDraft);
+}
+function legacyCustomEpisodes(proj: any) {
+  return (proj.episodes || []).filter((ep: any) => ep.isLegacyDraft);
+}
 
 function getSeriesTask(key: string) {
   return maintenance.value?.seriesInspections?.[key] || null;
@@ -681,6 +894,35 @@ async function inspectSeries(kind: "event" | "main", id: string | number, syncMi
   }
 }
 
+const filteredCustomProjects = computed(() => {
+  const list = catalog.value?.customProjects || [];
+  const q = searchQuery.value.toLowerCase();
+  return list
+    .map((proj: any) => {
+      const episodes = (proj.episodes || []).filter((ep: any) => {
+        if (unpublishedOnly.value && ep.published) return false;
+        if (!q) return true;
+        return (
+          String(proj.projectSlug || "").toLowerCase().includes(q) ||
+          String(proj.title || "").toLowerCase().includes(q) ||
+          String(ep.storyId || "").toLowerCase().includes(q) ||
+          String(ep.groupId || "").includes(q) ||
+          String(ep.titleCn || "").toLowerCase().includes(q) ||
+          String(ep.titleJp || "").toLowerCase().includes(q)
+        );
+      });
+      return { ...proj, episodes };
+    })
+    .filter((proj: any) => proj.episodes.length > 0);
+});
+
+const filteredCustomEpisodeCount = computed(() =>
+  filteredCustomProjects.value.reduce(
+    (sum: number, proj: any) => sum + primaryCustomEpisodes(proj).length,
+    0,
+  ),
+);
+
 const filteredEvents = computed(() => {
   const list = catalog.value?.events || [];
   const q = searchQuery.value.toLowerCase();
@@ -952,5 +1194,44 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.custom-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.custom-import-box {
+  margin: 10px 0 14px;
+  border-color: rgba(14, 116, 144, 0.35);
+  background: rgba(240, 249, 255, 0.85);
+}
+.custom-import-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.custom-import-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.custom-import-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.custom-legacy-details {
+  margin-top: 10px;
+}
+.custom-legacy-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: #475569;
 }
 </style>

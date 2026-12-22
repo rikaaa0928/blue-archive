@@ -90,7 +90,7 @@ export function workspacePaths(identityOrId) {
   };
 }
 
-export function ensureWorkspace(identity) {
+export function ensureWorkspace(identity, metadata = {}) {
   const paths = workspacePaths(identity);
   if (!fs.existsSync(paths.manifest)) {
     fs.mkdirSync(paths.artifacts, { recursive: true });
@@ -102,6 +102,10 @@ export function ensureWorkspace(identity) {
       schemaVersion: 2,
       id: paths.id,
       identity: paths.identity,
+      ...(metadata.title ? { title: String(metadata.title) } : {}),
+      ...(metadata.projectSlug ? { projectSlug: String(metadata.projectSlug) } : {}),
+      ...(metadata.customStoryPath ? { customStoryPath: String(metadata.customStoryPath) } : {}),
+      ...(metadata.customAssetsDir ? { customAssetsDir: String(metadata.customAssetsDir) } : {}),
       createdAt: timestamp,
       updatedAt: timestamp,
       currentRevision: null,
@@ -116,8 +120,35 @@ export function ensureWorkspace(identity) {
         currentRevision: null,
       }],
     });
+  } else if (metadata && Object.values(metadata).some(v => v !== undefined && v !== null && v !== "")) {
+    updateWorkspaceMetadata(paths.id, metadata);
   }
   return loadWorkspace(paths.id);
+}
+
+export function updateWorkspaceMetadata(identityOrId, patch = {}) {
+  const workspace = loadWorkspace(identityOrId);
+  const allowed = ["title", "projectSlug", "customStoryPath", "customAssetsDir"];
+  const next = { ...workspace };
+  delete next.paths;
+  let changed = false;
+  for (const key of allowed) {
+    if (patch[key] !== undefined && patch[key] !== null) {
+      const value = String(patch[key]).trim();
+      if (value && next[key] !== value) {
+        next[key] = value;
+        changed = true;
+      } else if (!value && key in next) {
+        delete next[key];
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    next.updatedAt = nowIso();
+    writeJsonAtomic(workspace.paths.manifest, next);
+  }
+  return loadWorkspace(workspace.id);
 }
 
 export function loadWorkspace(identityOrId) {

@@ -1,6 +1,7 @@
 import { presidentVoiceProfile } from '../../../create-story/president-voice.mjs';
 import { readVoiceVolumes } from "./voice-volume.mjs";
 import { scopeVoiceOutputPaths, saveVoiceOutputSelection, withVoiceOutput, hasVoiceOutputContext } from "./voice-outputs.mjs";
+import { findImportedRenderVideo } from "./custom-stories.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -519,7 +520,13 @@ export function getProduction(identityOrId, { includeStory = true, includeHistor
       baseStory: paths.baseStory,
       assemblyStory: paths.assemblyStory,
     },
-    base: state.base,
+    base: {
+      ...state.base,
+      importedRecording: (() => {
+        const imported = findImportedRenderVideo(paths.workspace.id);
+        return imported ? { available: true, name: imported.name, size: imported.size } : null;
+      })(),
+    },
     cn: {
       ...cn,
       ready: Boolean(cn.approvedAt),

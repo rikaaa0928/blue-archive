@@ -4,32 +4,80 @@
 
     <section v-else-if="!exists" class="stage-card production-empty">
       <p class="eyebrow">INDEPENDENT TRACKS</p>
-      <h2>为当前大版本建立干净的制作基线</h2>
-      <p class="stage-description">
-        自动导入原始剧情；若国际服数据源存在繁中文本，可选择国际服（繁转简+校对）或日服（LLM日译简+校对）；若国际服尚无此剧情，将自动使用日服数据源。
-      </p>
-      <div class="production-toolbar" style="margin: 12px 0; text-align: left;">
-        <label>
-          数据源选择
-          <select v-model="selectedSourceMode" :disabled="busy">
-            <option value="auto">
-              自动检测（{{ sourceCheck ? (sourceCheck.globalAvailable ? (sourceCheck.stats?.nonDialogueGlobal ? '国际服可用，无需翻译对白' : '推荐：国际服 繁转简+校对') : '仅日服可用：LLM 日译简+校对') : '检测中…' }}）
-            </option>
-            <option value="global" :disabled="sourceCheck && !sourceCheck.globalAvailable">
-              国际服数据源（OpenCC 繁转简 + LLM 二校）{{ sourceCheck && !sourceCheck.globalAvailable ? ' — 国际服暂无此剧情' : '' }}
-            </option>
-            <option value="jp">
-              日服数据源（LLM 日译简翻译 + 二校）
-            </option>
-          </select>
-        </label>
-        <span v-if="sourceCheck" :class="['badge', sourceCheck.globalAvailable ? 'completed' : 'ready']">
-          {{ sourceCheck.globalAvailable ? (sourceCheck.stats?.nonDialogueGlobal ? '国际服可用（无对白演出片段）' : `国际服可用（繁中 ${sourceCheck.stats?.twRows || 0} 行）`) : `仅日服可用（日文 ${sourceCheck.stats?.jpRows || '原稿'}）` }}
-        </span>
-      </div>
-      <button class="primary" :disabled="busy" @click="run('production-prepare', { sourceMode: selectedSourceMode })">
-        {{ busy ? '自动准备中…' : '自动准备当前片段' }}
-      </button>
+      <template v-if="isOtherStory">
+        <h2>导入并准备自定义剧情</h2>
+        <p class="stage-description">
+          当前工作区属于自定义剧情（<code>other / {{ status?.workspace?.identity?.storyId }}</code>），不依赖官方 <code>ScenarioScriptDB</code>。可直接上传 JSON 文件或指定应用内 JSON 路径；未填路径且工作区已有 <code>custom-base-story.json</code> 时也可直接准备。
+        </p>
+        <div class="production-toolbar" style="margin: 12px 0; text-align: left;">
+          <label>
+            上传自定义剧情 JSON
+            <input type="file" accept=".json,application/json" :disabled="busy || importingCustomBase" @change="onWorkbenchCustomFile" />
+          </label>
+          <label class="wide">
+            或指定本地剧本路径
+            <input v-model.trim="customBaseForm.customStoryPath" :disabled="busy || importingCustomBase" placeholder="如 .local-files/custom-stories/.../part1_story_v2.json" />
+          </label>
+          <label>
+            自定义素材目录（可选）
+            <input v-model.trim="customBaseForm.customAssetsDir" :disabled="busy || importingCustomBase" placeholder="如 .local-files/custom-stories/.../custom-assets" />
+          </label>
+          <label>
+            显示标题（可选）
+            <input v-model.trim="customBaseForm.title" :disabled="busy || importingCustomBase" placeholder="自动识别或手动填写" />
+          </label>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+          <button class="primary" :disabled="busy || importingCustomBase" @click="importWorkbenchCustomStory">
+            {{ importingCustomBase ? '导入准备中…' : '导入并自动扫描说话人 / 参考音' }}
+          </button>
+          <button v-if="status?.workspace?.customStoryPath || customBaseForm.story || customBaseForm.customStoryPath" class="ghost" :disabled="busy || importingCustomBase" @click="run('production-prepare', { customStoryPath: customBaseForm.customStoryPath || undefined, customAssetsDir: customBaseForm.customAssetsDir || undefined, story: customBaseForm.story || undefined, title: customBaseForm.title || undefined })">
+            仅执行基础准备 (production-prepare)
+          </button>
+        </div>
+        <details style="margin-top:16px;text-align:left;">
+          <summary>若此编号属于官方 ScenarioScriptDB 的 other 剧情（如 100~901），点此使用官方表导入</summary>
+          <div class="production-toolbar" style="margin:10px 0;">
+            <label>
+              数据源选择
+              <select v-model="selectedSourceMode" :disabled="busy">
+                <option value="auto">自动检测</option>
+                <option value="global">国际服数据源</option>
+                <option value="jp">日服数据源</option>
+              </select>
+            </label>
+            <button class="ghost" :disabled="busy" @click="run('production-prepare', { sourceMode: selectedSourceMode })">从官方剧情表导入</button>
+          </div>
+        </details>
+      </template>
+      <template v-else>
+        <h2>为当前大版本建立干净的制作基线</h2>
+        <p class="stage-description">
+          自动导入原始剧情；若国际服数据源存在繁中文本，可选择国际服（繁转简+校对）或日服（LLM日译简+校对）；若国际服尚无此剧情，将自动使用日服数据源。
+        </p>
+        <div class="production-toolbar" style="margin: 12px 0; text-align: left;">
+          <label>
+            数据源选择
+            <select v-model="selectedSourceMode" :disabled="busy">
+              <option value="auto">
+                自动检测（{{ sourceCheck ? (sourceCheck.globalAvailable ? (sourceCheck.stats?.nonDialogueGlobal ? '国际服可用，无需翻译对白' : '推荐：国际服 繁转简+校对') : '仅日服可用：LLM 日译简+校对') : '检测中…' }}）
+              </option>
+              <option value="global" :disabled="sourceCheck && !sourceCheck.globalAvailable">
+                国际服数据源（OpenCC 繁转简 + LLM 二校）{{ sourceCheck && !sourceCheck.globalAvailable ? ' — 国际服暂无此剧情' : '' }}
+              </option>
+              <option value="jp">
+                日服数据源（LLM 日译简翻译 + 二校）
+              </option>
+            </select>
+          </label>
+          <span v-if="sourceCheck" :class="['badge', sourceCheck.globalAvailable ? 'completed' : 'ready']">
+            {{ sourceCheck.globalAvailable ? (sourceCheck.stats?.nonDialogueGlobal ? '国际服可用（无对白演出片段）' : `国际服可用（繁中 ${sourceCheck.stats?.twRows || 0} 行）`) : `仅日服可用（日文 ${sourceCheck.stats?.jpRows || '原稿'}）` }}
+          </span>
+        </div>
+        <button class="primary" :disabled="busy" @click="run('production-prepare', { sourceMode: selectedSourceMode })">
+          {{ busy ? '自动准备中…' : '自动准备当前片段' }}
+        </button>
+      </template>
     </section>
 
     <template v-else>
@@ -38,6 +86,7 @@
           <p class="eyebrow">SHARED BASE</p><h2>自动准备</h2>
           <strong>{{ production.base.rows }} 行 · {{ shortDigest(production.base.digest) }}</strong>
           <span v-if="production.base.baseline?.adopted">已复用存量：{{ production.base.baseline.inherited.TextCn }} 行字幕 · {{ production.base.baseline.preservedVoiceIndices.length }} 条语音</span>
+          <span v-else-if="production.base.sourceMode === 'custom'">自定义剧本已导入（{{ production.base.rows }} 行 · 无官方原表依赖）</span>
           <span v-else-if="production.base.sourceMode === 'jp'">日服原稿已导入（待 LLM 日译简 + 二校）</span>
           <span v-else>国际服原稿、繁转简、名称规范化已完成</span>
         </article>
@@ -65,12 +114,12 @@
         <div class="stage-heading">
           <div><p class="eyebrow">CN SUBTITLE TRACK</p><h2>简中字幕</h2></div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <span class="badge">{{ production.base.sourceMode === 'jp' ? '日服源 · LLM 日译简+二校' : '国际服源 · 繁转简+二校' }}</span>
+            <span class="badge">{{ production.base.sourceMode === 'custom' ? '自定义剧本 · 简中基线' : production.base.sourceMode === 'jp' ? '日服源 · LLM 日译简+二校' : '国际服源 · 繁转简+二校' }}</span>
             <span :class="['badge', production.cn.ready ? 'completed' : 'ready']">{{ cnStateLabel }}</span>
           </div>
         </div>
         <p class="stage-description">
-          {{ production.base.sourceMode === 'jp' ? '第 1 轮由 LLM 结合角色与专有名词表将日文原稿翻译为简中，第 2 轮进行整体校对；通过后人工微调区永久可编辑。' : '两轮 LLM 负责整体校对；整体通过后，人工微调区永久可编辑。微调只会使最终装配失效，不会影响语音线。' }}
+          {{ production.base.sourceMode === 'custom' ? '已采用自定义剧本中的简中字幕基线，可直接在下方人工微调，或按指导调用 LLM 进行整体润色校对。' : production.base.sourceMode === 'jp' ? '第 1 轮由 LLM 结合角色与专有名词表将日文原稿翻译为简中，第 2 轮进行整体校对；通过后人工微调区永久可编辑。' : '两轮 LLM 负责整体校对；整体通过后，人工微调区永久可编辑。微调只会使最终装配失效，不会影响语音线。' }}
         </p>
 
         <div class="production-toolbar">
@@ -81,7 +130,7 @@
           </button>
         </div>
 
-        <div class="production-toolbar">
+        <div v-if="production.base.source !== 'custom-story'" class="production-toolbar">
           <label>重新导入字幕数据源<select v-model="cnSourceMode" :disabled="busy">
             <option value="global">国际服 · 繁中转简中</option>
             <option value="jp">日服 · 日语翻译简中</option>
@@ -341,6 +390,9 @@
           <button class="ghost" :disabled="!ttsProviders.length || busy" @click="mutate('/voice-outputs', 'PATCH', { providers: ttsProviders })">应用配音选择</button>
           <button class="primary" :disabled="!ttsProviders.length || !voicePrerequisitesReady || busy" @click="run('production-tts', ttsOptions())">增量生成并上传所选配音</button>
           <div class="voice-output-status"><span v-for="(output, provider) in production.voice.outputs" :key="provider" :class="['badge', output.tts.voiceStoryReady ? 'completed' : 'ready']">{{ provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}：{{ output.tts.completed }}/{{ output.tts.total }} 条 · {{ output.tts.voiceStoryReady ? '已上传' : '待生成或已过期' }} · {{ output.recording.current ? '视频已生成' : '视频待生成' }}</span></div>
+          <p v-if="ttsLines.length && !production.voice.tts.current" class="stage-description">
+            ℹ️ 当前试听列表显示已保存/已导入的既有音频；由于说话人映射、参考音或配音稿已更新，确认无误后再点击上方「增量生成并上传所选配音」即可按改动增量重配。
+          </p>
           <section v-if="volumeSpeakers.length" class="voice-volume-panel">
             <h3>当前视频 · 角色全局音量</h3>
             <p class="stage-description">保留自动计算的角色增益，再叠加角色微调与单句微调。调节后可直接试听；保存会更新播放和录制数据，无需重新合成或上传音频。恢复默认只清除手动微调。两种配音各自保存，团队合声独立调节整体音量。已生成的视频需要重新录制。</p>
@@ -384,6 +436,51 @@
         </div>
         <label>预览配音<select :value="production.voiceOutput.provider" :disabled="busy" @change="selectVoiceOutput($event.target.value)"><option v-for="provider in production.voiceOutput.providers" :key="provider" :value="provider">{{ provider === 'gufo' ? 'GUFO' : 'ZeroTTS' }}</option></select></label>
         <button class="primary" :disabled="!assemblyReady" @click="assemble">装配所选配音产物</button>
+
+        <section class="stage-card" style="margin-top: 14px; padding: 14px;">
+          <div class="section-title">
+            <div>
+              <h3>在线播放器实时预览（StoryPlayer）</h3>
+              <small>{{ production.assembly.current ? '正在预览：当前最新装配产物' : '正在预览：当前工作区剧情基线（含自定义 CG/背景/音频路由）' }}</small>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <label class="player-mute-toggle"><input v-model="finalPlayerMuted" type="checkbox" /> 静音</label>
+              <button class="ghost small" @click="toggleFinalPlayer">{{ finalPlayerOpen ? '收起实时播放器' : '▶ 加载在线播放器预览' }}</button>
+              <button v-if="finalPlayerOpen" class="ghost small" @click="loadFinalPreviewStory(true)">↻ 重新载入</button>
+            </div>
+          </div>
+          <div v-if="finalPlayerOpen" style="margin-top: 12px;">
+            <StoryPlayer
+              v-if="finalPreviewStory"
+              :key="finalPlayerKey"
+              :story="finalPreviewStory"
+              :width="720"
+              :height="405"
+              data-url="https://yuuka.cdn.diyigemt.com/image/ba-all-data"
+              local-resource-url="/resources/"
+              language="Cn"
+              user-name="老师"
+              :story-summary="{ chapterName: String(finalPreviewStory.GroupId || ''), summary: '' }"
+              :use-mp3="true"
+              :muted="finalPlayerMuted"
+              :defer-playback="false"
+              @error="emit('error', $event)"
+            />
+            <div v-else class="player-placeholder">正在载入实时预览剧情…</div>
+          </div>
+        </section>
+
+        <section v-if="production.base.importedRecording?.available && !production.recording.current" class="stage-card" style="margin-top: 14px; padding: 14px;">
+          <div class="section-title">
+            <div>
+              <h3>已归档基线成片视频（{{ production.base.importedRecording.name }}）</h3>
+              <small>此视频为导入前既有的 4K 成片；已保留未覆盖。若重配了配音或修改字幕，重新装配并点击生成视频即可产出新版。</small>
+            </div>
+            <a class="ghost small" :href="importedVideoUrl" target="_blank" rel="noopener">新窗口打开</a>
+          </div>
+          <video style="width:100%;max-width:720px;border-radius:8px;margin-top:8px;" controls preload="metadata" :src="importedVideoUrl" />
+        </section>
+
         <div v-if="production.assembly.current" class="final-review-grid">
           <section>
             <div v-if="production.assembly.inspection.errors.length" class="notice error"><b>结构检查失败</b><span>{{ production.assembly.inspection.errors.join('；') }}</span></div>
@@ -744,8 +841,75 @@ const voiceStateLabel = computed(() => voicePrerequisitesReady.value ? "前置�
 const assemblyReady = computed(() => production.value?.cn.ready && voicePrerequisitesReady.value && (production.value?.voice.tts.allReady ?? production.value?.voice.tts.voiceStoryReady));
 const isEventStory = computed(() => props.status?.workspace?.identity?.type === "event");
 const isMainStory = computed(() => props.status?.workspace?.identity?.type === "main");
+const isOtherStory = computed(() => props.status?.workspace?.identity?.type === "other");
+const importingCustomBase = ref(false);
+const customBaseForm = ref<{ storyId: string; title: string; customStoryPath: string; customAssetsDir: string; story: any }>({
+  storyId: "", title: "", customStoryPath: "", customAssetsDir: "", story: null,
+});
+async function onWorkbenchCustomFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) { customBaseForm.value.story = null; return; }
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (!parsed || !Array.isArray(parsed.content) || !parsed.content.length) {
+      throw new Error("自定义剧本 JSON 必须包含非空 content[] 数组");
+    }
+    customBaseForm.value.story = parsed;
+  } catch (cause) {
+    customBaseForm.value.story = null;
+    emit("error", cause);
+  }
+}
+async function importWorkbenchCustomStory() {
+  const identity = props.status?.workspace?.identity;
+  if (!identity?.storyId) return;
+  importingCustomBase.value = true;
+  try {
+    const res = await fetch("/api/workspaces/custom/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        storyId: identity.storyId,
+        directoryId: identity.directoryId || "",
+        ...(customBaseForm.value.customStoryPath ? { customStoryPath: customBaseForm.value.customStoryPath } : {}),
+        ...(customBaseForm.value.customAssetsDir ? { customAssetsDir: customBaseForm.value.customAssetsDir } : {}),
+        ...(customBaseForm.value.title ? { title: customBaseForm.value.title } : {}),
+        ...(customBaseForm.value.story ? { story: customBaseForm.value.story } : {}),
+      }),
+    });
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload.message || payload.error || "导入自定义剧情失败");
+    await load();
+    emit("changed");
+  } catch (cause) {
+    emit("error", cause);
+  } finally {
+    importingCustomBase.value = false;
+  }
+}
+const finalPlayerOpen = ref(false);
+const finalPlayerMuted = ref(false);
+const finalPreviewStory = ref<any>(null);
+const finalPlayerSerial = ref(0);
+const finalPlayerKey = computed(() => `${props.workspaceId}:final:${finalPlayerSerial.value}`);
+const importedVideoUrl = computed(() => `/api/workspaces/${encodeURIComponent(props.workspaceId)}/production/imported-video?v=${encodeURIComponent(production.value?.base?.importedRecording?.name || "")}`);
+async function loadFinalPreviewStory(reload = false) {
+  if (!reload && finalPreviewStory.value) return;
+  try {
+    const endpoint = production.value?.assembly?.current ? "/assembly/story" : "/context-story";
+    finalPreviewStory.value = (await api(endpoint)).story;
+    finalPlayerSerial.value += 1;
+  } catch (cause) {
+    emit("error", cause);
+  }
+}
+async function toggleFinalPlayer() {
+  finalPlayerOpen.value = !finalPlayerOpen.value;
+  if (finalPlayerOpen.value) await loadFinalPreviewStory(true);
+}
 function shortDigest(value) { return String(value || "").replace("sha256:", "").slice(0, 10); } function formatTime(value) { return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : ""; }
 
-watch(() => props.workspaceId, () => { adaptiveFrames.value = true; encoderBackend.value = 'webcodecs'; encoderQueue.value = 12; speakerContextStory.value = null; resetSpeakerPlayer(); activeSpeakerKey.value = ""; speakerBatchSelection.value = new Set(); selectedCnRunId.value = ""; selectedCnRun.value = null; selectedScriptRunId.value = ""; selectedScriptRun.value = null; load(); }); watch(() => props.section, next => { if (next !== "production-voice") { resetSpeakerPlayer(); return; } if (production.value?.voice.speakers.scannedAt) loadSpeakerContextStory().catch(cause => emit("error", cause)); }); watch(() => props.latestJob?.status, (next, previous) => { if (next && next !== "running" && previous === "running") load(); });
+watch(() => props.workspaceId, () => { adaptiveFrames.value = true; encoderBackend.value = 'webcodecs'; encoderQueue.value = 12; speakerContextStory.value = null; finalPreviewStory.value = null; finalPlayerOpen.value = false; resetSpeakerPlayer(); activeSpeakerKey.value = ""; speakerBatchSelection.value = new Set(); selectedCnRunId.value = ""; selectedCnRun.value = null; selectedScriptRunId.value = ""; selectedScriptRun.value = null; load(); }); watch(() => props.section, next => { if (next !== "production-voice") { resetSpeakerPlayer(); return; } if (production.value?.voice.speakers.scannedAt) loadSpeakerContextStory().catch(cause => emit("error", cause)); }); watch(() => props.latestJob?.status, (next, previous) => { if (next && next !== "running" && previous === "running") load(); });
 onMounted(load);
 </script>

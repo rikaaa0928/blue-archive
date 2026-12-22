@@ -43,12 +43,18 @@ import {
   writeJsonAtomic,
 } from "./utils.mjs";
 import { listWorkspaces } from "./workspaces.mjs";
+import { discoverCustomStoryCatalog } from "./custom-stories.mjs";
 
 const eventL10nCacheRoot = path.join(localFilesRoot, "ba-l10n", "index", "event");
 
 let cachedCatalog = null;
 let cachedAtMs = 0;
 const CATALOG_TTL_MS = 60_000;
+
+export function invalidateStoryCatalogCache() {
+  cachedCatalog = null;
+  cachedAtMs = 0;
+}
 
 function cleanText(value) {
   const text = String(value ?? "").trim();
@@ -373,6 +379,8 @@ export function getStoryCatalog({ refresh = false } = {}) {
     };
   });
 
+  const customProjects = discoverCustomStoryCatalog();
+
   cachedCatalog = {
     generatedAt: new Date().toISOString(),
     summary: {
@@ -384,9 +392,12 @@ export function getStoryCatalog({ refresh = false } = {}) {
       jpOnlyEvents: events.filter(e => e.globalStatus === "jp-only").length,
       totalMainChapters: mainChapters.length,
       totalMainEpisodes: mainChapters.reduce((sum, ch) => sum + ch.episodeCount, 0),
+      totalCustomProjects: customProjects.length,
+      totalCustomEpisodes: customProjects.reduce((sum, p) => sum + p.episodeCount, 0),
     },
     events,
     mainChapters,
+    customProjects,
   };
   cachedAtMs = Date.now();
   return cachedCatalog;

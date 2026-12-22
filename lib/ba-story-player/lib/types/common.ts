@@ -153,7 +153,9 @@ export interface StoryRawUnit {
   BGMId: number;
   Sound: string;
   Transition: number;
-  BGName: number;
+  BGName: number | string;
+  BGUrl?: string;
+  BgmUrl?: string;
   BGEffect: number;
   PopupFileName: string;
   ScriptKr: string;

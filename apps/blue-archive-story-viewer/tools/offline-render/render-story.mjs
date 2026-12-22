@@ -14,7 +14,7 @@ import { scaleAtlasPixels, atlasPages } from './spine-atlas.mjs';
 import { recordingServerOptions } from './recording-server.mjs';
 import { renderBatch } from './render-batch.mjs';
 import { startSvtEncoder } from './svt-encoder.mjs';
-import { createAssetCache, normalizeAssetUrl } from './asset-cache.mjs';
+import { createAssetCache, normalizeAssetUrl, resolveCustomAssetFile } from './asset-cache.mjs';
 import { createSerialProcessRunner } from './serial-process.mjs';
 import { createAssetFileServer } from './asset-file-server.mjs';
 import { ensureEnhancedImage } from './enhanced-image-cache.mjs';
@@ -34,6 +34,17 @@ if (!Number.isInteger(queueDepth) || queueDepth < 4 || queueDepth > 32) throw ne
 const exportConfig = loadExportConfig(flags, appRoot);
 const { source, story, maxSeconds } = exportConfig;
 validateCanvasStory(story);
+const customAssetsDirs = [
+  ...(flags['custom-assets-dir'] ? String(flags['custom-assets-dir']).split(',').map(p => p.trim()).filter(Boolean).map(p => path.resolve(p)) : []),
+  ...(story.customAssetsDir
+    ? [
+        path.resolve(path.dirname(source), String(story.customAssetsDir)),
+        path.resolve(appRoot, String(story.customAssetsDir)),
+      ]
+    : []),
+  path.join(path.dirname(source), 'custom-assets'),
+  path.join(appRoot, '.local-files/custom-assets'),
+].filter((dir, idx, arr) => arr.indexOf(dir) === idx && fs.existsSync(dir));
 const label = String(flags.label || `recording-${Date.now()}-${process.pid}`);
 const directory = path.join(appRoot, '.local-files/offline-render', label);
 const cache = path.join(appRoot, '.local-files/offline-render/asset-cache');
@@ -63,6 +74,21 @@ async function main() {
     configFile: false, css: { postcss: { plugins: [] } }, root, publicDir: path.join(appRoot, 'public'),
     server: recordingServerOptions(path.resolve(appRoot, '../..')),
     plugins: [{ name: 'offline-recording', configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
+        if (!pathname.startsWith('/custom-assets/')) return next();
+        const file = resolveCustomAssetFile(pathname, customAssetsDirs);
+        if (!file) { response.statusCode = 404; response.end(); return; }
+        response.setHeader('Access-Control-Allow-Origin', '*');
+        response.setHeader('Content-Type', contentTypes[path.extname(file).toLowerCase()] || 'application/octet-stream');
+        response.setHeader('Content-Length', fs.statSync(file).size);
+        response.setHeader('Cache-Control', 'no-store');
+        if (request.method === 'HEAD') { response.end(); return; }
+        const stream = fs.createReadStream(file);
+        stream.on('error', error => response.destroy(error));
+        response.on('close', () => stream.destroy());
+        stream.pipe(response);
+      });
       server.middlewares.use(assetFiles.middleware);
       server.middlewares.use('/export-config.json', (_request, response) => {
         response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({language:exportConfig.language,recordSelections:exportConfig.recordSelections}));
@@ -99,6 +125,7 @@ async function main() {
     voiceDirectory: path.join(directory, 'voice-assets'),
     voiceUrls: story.content.map(row => row.VoiceJp),
     request: context.request,
+    customAssetsDirs,
   });
   async function asset(url) {
     const normalized = normalizeAssetUrl(url);
@@ -130,7 +157,7 @@ async function main() {
     entry.superResolution = { model: 'realesr-animevideov3', scale, file: enhanced, ...info };
     return enhanced;
   }
-  await context.route(/^https:\/\//, async route => {
+  await context.route(/^(?:https:\/\/|https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/custom-assets\/)/, async route => {
     try {
       const url = route.request().url();
       let file = await asset(url);
@@ -145,7 +172,10 @@ async function main() {
         await route.fulfill({ body: scaleAtlasPixels(original, 2), contentType: 'text/plain' }); return;
       }
       if (enhancedPages.has(url)) file = enhancedPages.get(url);
-      else if (flags['super-resolution'] && /\/01_Background\//i.test(url) && entry.width < width) file = await enhance(file, entry, 4);
+      else if (flags['super-resolution'] && /\/01_Background\//i.test(url) && entry?.width < width) file = await enhance(file, entry, 4);
+      else if (flags['super-resolution'] && /\/custom-assets\//i.test(url) && /\.(png|jpg|webp)$/i.test(file) && entry?.width > 0 && entry.width < width && !/popup/i.test(url)) {
+        file = await enhance(file, entry, entry.width * 2 >= width ? 2 : 4);
+      }
       // Keep stylesheet URLs intact so relative font URLs retain their CDN base.
       if (path.extname(file) === '.css') {
         await route.fulfill({ path: file, contentType: 'text/css', headers: { 'Access-Control-Allow-Origin': '*' } });

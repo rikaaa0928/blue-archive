@@ -61,6 +61,16 @@ function rewritePath(path: string) {
   return rewritten;
 }
 
+export function isCustomResourceUrl(arg: string): boolean {
+  const value = String(arg ?? "").trim();
+  return (
+    /^(?:https?:)?\/\//i.test(value) ||
+    value.startsWith("/") ||
+    value.startsWith("data:") ||
+    value.startsWith("blob:")
+  );
+}
+
 /**
  * 根据资源类型和参数获取资源地址, 可根据服务器实际情况修改
  * @param type
@@ -68,12 +78,16 @@ function rewritePath(path: string) {
  * @returns
  */
 export function getResourcesUrl(type: ResourcesTypes, arg: string): string {
+  const trimmed = String(arg ?? "").trim();
   switch (type) {
     case "emotionImg":
+      if (isCustomResourceUrl(trimmed)) return trimmed;
       return `${dataUrl}/emotions/${arg}`;
     case "emotionSound":
+      if (isCustomResourceUrl(trimmed)) return trimmed;
       return `${dataUrl}/Audio/Sound/${arg}.wav`;
     case "fx":
+      if (isCustomResourceUrl(trimmed)) return trimmed;
       return `${dataUrl}/effectTexture/${arg}`;
     case "l2dVoice":
       //arg "sound/CH0184_MemorialLobby_1_1"
@@ -93,10 +107,13 @@ export function getResourcesUrl(type: ResourcesTypes, arg: string): string {
       // return `${dataUrl}/data/${arg}`; // FIXME: 临时禁用缓存
       return `${dataUrl}/data/${arg}?t=${Math.floor(Date.now() / 3600000)}`;
     case "bgm":
+      if (isCustomResourceUrl(trimmed)) return trimmed;
       return `${dataUrl}/${arg}.${oggAudioType}`;
     case "sound":
+      if (isCustomResourceUrl(trimmed)) return trimmed;
       return `${dataUrl}/Audio/Sound/${arg}.wav`;
     case "voiceJp":
+      if (isCustomResourceUrl(trimmed)) return trimmed;
       return `${dataUrl}/Audio/VoiceJp/${arg}.${oggAudioType}`;
     case "characterSpine":
       //arg UIs/03_Scenario/02_Character/CharacterSpine_hasumi
@@ -125,6 +142,7 @@ export function getResourcesUrl(type: ResourcesTypes, arg: string): string {
       }
       return rewritePath(skelPath);
     case "bg":
+      if (isCustomResourceUrl(trimmed)) return trimmed;
       // UIs/03_Scenario/01_Background/BG_WinterRoad.jpg
       if (superSampling && /01_Background/.test(arg)) {
         const pathArr = arg.split("/");
@@ -140,9 +158,11 @@ export function getResourcesUrl(type: ResourcesTypes, arg: string): string {
     case "bgEffectSounds":
       return `${dataUrl}/Audio/Sound/UI_FX_${arg}.wav`;
     case "avatar":
+      if (isCustomResourceUrl(trimmed)) return trimmed;
       //arg: UIs/01_Common/01_Character/Student_Portrait_Hasumi
       return `${dataUrl}/${arg}.png`;
     case "popupImage":
+      if (isCustomResourceUrl(trimmed)) return trimmed;
       return `${dataUrl}/UIs/03_Scenario/04_ScenarioImage/${arg}.png`;
     default:
       return "";
@@ -184,7 +204,15 @@ export function getCharacterSpineFallbackUrl(url: string): string | undefined {
  * corresponding object URL in the R2 fallback asset pool.
  */
 export function getR2AssetFallbackUrl(url: string): string | undefined {
-  if (!url || url.startsWith(r2AssetFallbackBaseUrl)) {
+  if (
+    !url ||
+    url.startsWith(r2AssetFallbackBaseUrl) ||
+    url.startsWith("/") ||
+    url.startsWith("data:") ||
+    url.startsWith("blob:") ||
+    url.includes("/custom-assets/") ||
+    /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//i.test(url)
+  ) {
     return undefined;
   }
   const spine42Marker = "/ba-all-data-spine42/";
@@ -207,6 +235,14 @@ export function getR2AssetFallbackUrl(url: string): string | undefined {
 }
 
 export function getPopupImageFallbackUrls(url: string): string[] {
+  if (
+    url &&
+    !url.includes("/ba-all-data/") &&
+    !url.startsWith(r2AssetFallbackBaseUrl) &&
+    isCustomResourceUrl(url)
+  ) {
+    return [];
+  }
   const candidates: string[] = [];
   const add = (candidate?: string) => {
     if (candidate && candidate !== url && !candidates.includes(candidate)) {

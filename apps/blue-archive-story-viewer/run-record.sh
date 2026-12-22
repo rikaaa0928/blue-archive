@@ -11,12 +11,13 @@ STORY_PATH_SET="false"
 HEADLESS="true"
 SUBTITLE_LANGUAGE="cn"
 STORY_FILE=""
+CUSTOM_ASSETS_DIR=""
 ADAPTIVE_FRAMES="true"
 ENCODER_BACKEND="webcodecs"
 ENCODER_QUEUE="12"
 
 usage() {
-  echo "Usage: ./run-record.sh [story-path] [--story-file=/path/to/story.json] [--adaptive-frames=true|false] [--encoder-backend=webcodecs|svt-av1] [--encoder-queue=4..32] [--headless|--no-headless] [--subtitle=all|cn|en]"
+  echo "Usage: ./run-record.sh [story-path] [--story-file=/path/to/story.json] [--custom-assets-dir=/path/to/assets] [--adaptive-frames=true|false] [--encoder-backend=webcodecs|svt-av1] [--encoder-queue=4..32] [--headless|--no-headless] [--subtitle=all|cn|en]"
   echo "Example: ./run-record.sh groupStory/1102 --no-headless"
   echo "Example: ./run-record.sh eventStory/10014005"
   echo "Example: ./run-record.sh eventStory/10014005 --subtitle=en"
@@ -62,6 +63,9 @@ for arg in "$@"; do
         echo "--story-file requires a JSON path" >&2
         exit 1
       fi
+      ;;
+    --custom-assets-dir=*)
+      CUSTOM_ASSETS_DIR="${arg#*=}"
       ;;
     --subtitle=all|--subtitle=cn|--subtitle=en)
       SUBTITLE_LANGUAGE="${arg#*=}"
@@ -141,6 +145,7 @@ JS
   CANVAS_SOURCE=$(echo "$CANVAS_PATHS" | head -n 1)
   CANVAS_BASE=$(echo "$CANVAS_PATHS" | tail -n 1)
   CANVAS_ARGS=("--super-resolution" "--story-path=$STORY_PATH" "--story-file=$CANVAS_SOURCE" "--subtitle=$language" "--output=$PROJECT_DIR/scripts/record-story/videos/$CANVAS_BASE.mp4" "--label=workbench-${STORY_PATH//\//-}-$language-$(date +%s)-$$")
+  if [ -n "$CUSTOM_ASSETS_DIR" ]; then CANVAS_ARGS+=("--custom-assets-dir=$CUSTOM_ASSETS_DIR"); fi
   CANVAS_ARGS+=("--encoder-backend=$ENCODER_BACKEND" "--encoder-queue=$ENCODER_QUEUE")
   if [ "$ADAPTIVE_FRAMES" = "true" ]; then CANVAS_ARGS+=("--adaptive-frames"); fi
   if [ "$HEADLESS" = "false" ]; then CANVAS_ARGS+=("--no-headless"); fi
