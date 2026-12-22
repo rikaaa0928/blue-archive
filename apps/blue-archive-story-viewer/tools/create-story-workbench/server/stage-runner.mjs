@@ -22,6 +22,7 @@ import {
 import {
   fetchCharacterList,
   fetchContentJson,
+  GameKeeAmbiguousCharacterError,
   GameKeeContentUnavailableError,
   readPlayerStudents,
   searchCharacterWithStudentAliases,
@@ -727,7 +728,14 @@ export async function scanVoiceAvailability(story, {
       cache.characters = { checkedAt: nowIso(), items: remoteCharacters };
       writeJsonAtomic(cachePath, cache);
     }
-    const remoteCharacter = searchCharacterWithStudentAliases(remoteCharacters, characterName, students);
+    let remoteCharacter;
+    try {
+      remoteCharacter = searchCharacterWithStudentAliases(remoteCharacters, characterName, students);
+    } catch (error) {
+      if (!(error instanceof GameKeeAmbiguousCharacterError)) throw error;
+      items.push({ stableKey, characterName, available: false, reason: "download-source-ambiguous" });
+      continue;
+    }
     if (!remoteCharacter) {
       items.push({ stableKey, characterName, available: false, reason: "download-source-missing" });
       continue;
@@ -836,7 +844,7 @@ export async function productionSpeakerScan(workspace, { scanAvailability = scan
       available: false,
       reason: "player-character-unresolved",
     };
-    const useNpc = catalog.reason === "download-source-no-version";
+    const useNpc = ["download-source-no-version", "download-source-ambiguous"].includes(catalog.reason);
     const exceptional = !useNpc && (isUnknownScenarioSpeaker(dialogueSpeaker) ||
       shouldReviewAsCollectiveScenarioSpeaker(
         dialogueSpeaker,

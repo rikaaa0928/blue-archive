@@ -6,6 +6,7 @@ import {
   extractVoiceLines,
   fetchContentJson,
   GameKeeContentUnavailableError,
+  GameKeeAmbiguousCharacterError,
   searchCharacter,
   searchCharacterWithStudentAliases,
 } from "./download-ba-character.mjs";
@@ -44,6 +45,11 @@ test("does not infer a reference voice when student aliases resolve to distinct 
   const student = { name: { cn: "甲" }, nickname: ["乙", "丙"] };
   const characters = [{ name: "乙", content_id: 1 }, { name: "丙", content_id: 2 }];
   assert.equal(searchCharacterWithStudentAliases(characters, "甲", [student]), null);
+});
+
+test("identifies ambiguous exact GameKee aliases without choosing an arbitrary character", () => {
+  const characters = [{ name: "凛", name_alias: "学生" }, { name: "葵", name_alias: "学生" }];
+  assert.throws(() => searchCharacterWithStudentAliases(characters, "学生", []), GameKeeAmbiguousCharacterError);
 });
 
 function editor(...paragraphs) {

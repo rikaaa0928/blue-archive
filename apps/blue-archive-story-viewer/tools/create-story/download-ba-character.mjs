@@ -154,6 +154,8 @@ const knownGameKeeNameOverrides = new Map([
   ["心花", "木乃香"],
 ]);
 
+export class GameKeeAmbiguousCharacterError extends Error {}
+
 export function searchCharacter(characters, keyword) {
   const rawKeyword = String(keyword || "").trim();
   const mappedKeyword = knownGameKeeNameOverrides.get(rawKeyword) || rawKeyword;
@@ -163,7 +165,7 @@ export function searchCharacter(characters, keyword) {
   );
   if (canonicalMatches.length === 1) return canonicalMatches[0];
   if (canonicalMatches.length > 1) {
-    throw new Error(
+    throw new GameKeeAmbiguousCharacterError(
       `GameKee canonical-name match is ambiguous for "${keyword}"`,
     );
   }
@@ -178,7 +180,7 @@ export function searchCharacter(characters, keyword) {
     if (baseCharacters.length === 1) aliasMatches = baseCharacters;
   }
   if (aliasMatches.length > 1) {
-    throw new Error(
+    throw new GameKeeAmbiguousCharacterError(
       `GameKee exact-alias match is ambiguous for "${keyword}": ` +
         aliasMatches.map(character => character.name).join(", "),
     );

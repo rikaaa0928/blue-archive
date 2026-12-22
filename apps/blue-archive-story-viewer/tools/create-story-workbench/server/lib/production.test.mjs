@@ -652,13 +652,14 @@ test('an unknown line mapped to a named NPC uses the same NPC identity', () => {
   } finally { fs.rmSync(workspaceDirectory(identity), { recursive: true, force: true }); }
 });
 
-test('production scan resolves missing-voice aliases and defaults empty GameKee entries to NPC', async t => {
+test('production scan resolves missing-voice aliases and defaults unavailable or ambiguous GameKee entries to NPC', async t => {
   const identity = { type: 'other', storyId: '999999999926' };
   const workspace = ensureWorkspace(identity);
   t.after(() => fs.rmSync(workspaceDirectory(identity), { recursive: true, force: true }));
   initializeProduction(workspace.id, { GroupId: Number(identity.storyId), content: [
     { ScriptKr: '#na;카논 안대;test', TextJp: 'こんにちは。' },
     { ScriptKr: '#na;와일드헌트 학생 A;test', TextJp: 'はい。' },
+    { ScriptKr: '#na;학생;test', TextJp: 'こんにちは。' },
   ] }, { source: 'test' });
   const scan = await productionSpeakerScan(workspace, {
     scanAvailability: async () => [{
@@ -667,13 +668,19 @@ test('production scan resolves missing-voice aliases and defaults empty GameKee 
     }, {
       stableKey: '와일드헌트 학생 A', characterName: '狂猎学生A',
       available: false, reason: 'download-source-no-version',
+    }, {
+      stableKey: '학생', characterName: '学生',
+      available: false, reason: 'download-source-ambiguous',
     }],
   });
-  assert.equal(scan.automatic, 2);
+  assert.equal(scan.automatic, 3);
   assert.equal(scan.requiresHuman, 0);
-  const [item, npc] = getProduction(workspace.id).voice.speakers.items;
+  const [item, npc, ambiguous] = getProduction(workspace.id).voice.speakers.items;
   assert.deepEqual(item.resolution, { type: 'character', stableKey: '카논', characterName: 'カノン' });
   assert.deepEqual(npc.resolution, { type: 'npc' });
+  assert.deepEqual(ambiguous.resolution, { type: 'npc' });
+  updateSpeakerResolution(workspace.id, '학생', { type: 'silent' });
+  assert.deepEqual(getProduction(workspace.id).voice.speakers.items[2].resolution, { type: 'silent' });
 });
 
 test('line-scoped silence does not mute other question-mark speakers', () => {
